@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fjordkarte Hardanger</title>
+<meta name="claude:search" content="Interaktive 3D-Ansicht des Hardangerfjords mit Unterwasser-Relief aus Kartverket-Tiefendaten. Man fliegt frei über und unter der Wasseroberfläche, sieht Kanten, Plateaus und Kuppen mit Tiefenlinien und springt zu markierten Angelspots. Dunkelblaue Tiefsee-Optik wie ein 3D-Echolot oder Seekarten-Flug.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#04121c">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#04121c;--ink:#e6f3f7;--mute:#8fb3c0;--acc:#ffb020;--panel:rgba(4,18,28,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+canvas{display:block;touch-action:none}
+#hud{position:fixed;left:12px;top:12px;max-width:min(360px,calc(100vw - 24px));background:var(--panel);border-radius:10px;padding:10px 12px;backdrop-filter:blur(6px)}
+h1{font:700 22px/1.1 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
+#depth{font:700 26px/1.1 "Barlow Semi Condensed",sans-serif;color:var(--acc)}
+#depth small{font:500 14px Barlow;color:var(--mute);display:block}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+button,select{font:600 14px Barlow,sans-serif;color:var(--ink);background:#0d3346;border:1px solid #1d5670;border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer}
+button.on{background:var(--acc);color:#1a1200;border-color:var(--acc)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+select{max-width:100%;flex:1 1 200px}
+#hud.min .row,#hud.min #help{display:none}
+#help{font-size:13px;color:var(--mute);margin-top:6px}
+#info{position:fixed;right:12px;top:12px;width:min(340px,calc(100vw - 24px));max-height:60vh;overflow:auto;background:var(--panel);border-radius:10px;padding:10px 12px;display:none}
+#info h2{font:700 18px/1.15 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
+#info p{margin:4px 0;font-size:14px}
+#info .x{float:right;min-height:32px;padding:0 10px}
+.lab{position:fixed;left:0;top:0;pointer-events:auto;transform:translate(-50%,-100%);font:700 13px/1 Barlow,sans-serif;white-space:nowrap;cursor:pointer;display:flex;align-items:center;gap:4px;text-shadow:0 1px 3px #000}
+.lab b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#1a1200;font-size:12px}
+.lab.farm b{background:#ff5fa2;color:#fff}
+.lab.home b{background:#fff;color:#04121c}
+.lab span{background:rgba(4,18,28,.6);padding:3px 5px;border-radius:5px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:700 20px "Barlow Semi Condensed",sans-serif;background:var(--bg)}
+#touch{position:fixed;right:12px;bottom:12px;display:none;flex-direction:column;gap:8px}
+#touch button{width:56px;height:56px;font-size:13px}
+#stick{position:fixed;left:16px;bottom:16px;width:120px;height:120px;border-radius:50%;border:2px solid #1d5670;background:rgba(13,51,70,.35);display:none}
+#knob{position:absolute;left:40px;top:40px;width:40px;height:40px;border-radius:50%;background:var(--acc);opacity:.85}
+#tip{position:fixed;left:0;top:0;pointer-events:none;background:var(--panel);border:1px solid #1d5670;border-radius:8px;padding:6px 9px;font:600 14px/1.35 Barlow,sans-serif;white-space:nowrap;display:none;z-index:5}
+#tip b{color:var(--acc);font:700 17px 'Barlow Semi Condensed',sans-serif}
+.pin b{background:#fff!important;color:#04121c!important;width:auto!important;padding:0 6px;border-radius:12px!important}
+#src{position:fixed;right:10px;bottom:6px;font-size:12px;color:var(--mute)}
+@media(max-width:600px){#hud{padding:8px 10px}h1{font-size:18px}#help{display:none}#info{top:auto;bottom:150px;max-height:40vh}#src{display:none}}
+@media(pointer:coarse){#touch,#stick{display:flex}#stick{display:block}}
+</style>
+</head>
+<body>
+<div id="load">Lade Tiefendaten … <span id="prog"></span></div>
+<div id="hud">
+  <h1>Fjordkarte Hardanger <button id="bMenu" style="float:right;min-height:32px;padding:0 10px" aria-label="Menü ein-/ausklappen">Menü</button></h1>
+  <div id="depth">–<small>&nbsp;</small></div>
+  <div id="gpsbox" style="display:none;margin-top:6px;font-size:14px"></div>
+  <div class="row">
+    <button id="bWater" class="on">Wasser</button>
+    <button id="bEx">Überhöhung 2×</button>
+    <button id="bLab" class="on">Spots</button>
+    <button id="bHome">Zur Hütte</button>
+    <button id="bPins">Pins löschen</button>
+    <button id="bSed" class="on">Boden</button>
+    <button id="bFarm" class="on">Fischfarmen</button>
+    <button id="bCab" class="on">Kabel</button>
+    <button id="bChart">Seekarte</button>
+    <button id="bGps">GPS starten</button>
+    <button id="bFol">Folgen</button>
+    <button id="bTrk">Spur löschen</button>
+  </div>
+  <div class="row"><select id="sel" aria-label="Zu Spot fliegen"><option value="">Zu Spot fliegen …</option></select></div>
+  <div id="help">Maus ziehen = umsehen · W A S D / Pfeile = fliegen · Q / E = runter / hoch · Shift = schneller · Klick auf Spot = Infos · Maus über Grund = Tiefe, Klick = Pin setzen</div>
+</div>
+<div id="info"><button class="x" id="ix">×</button><div id="ic"></div></div>
+<div id="labs"></div>
+<div id="tip"></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="touch"><button id="tUp">hoch</button><button id="tDn">runter</button></div>
+<div id="src">Tiefen/Höhen, Fischfarmen, Stromkabel © Kartverket/Fiskeridirektoratet/NVE · Boden © NGU · Seekarte © Kartverket (nicht zur Navigation)</div>
+<script src="three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D,Z,W,H,CELL,EX=2;
+const touch=matchMedia('(pointer:coarse)').matches;
+
+async function load(){
+  const r=await fetch('terrain.json');const rd=r.body.getReader();let got=0,parts=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('prog').textContent=(got/1e6).toFixed(1)+' MB';}
+  const txt=new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+  D=JSON.parse(txt);W=D.W;H=D.H;CELL=D.cell;
+  const bin=atob(D.z);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  const q=new Int16Array(u.buffer);Z=new Float32Array(q.length);for(let i=0;i<q.length;i++)Z[i]=q[i]/10;
+  init();$('load').remove();
+}
+function zAt(c,r){c=Math.max(0,Math.min(W-1.001,c));r=Math.max(0,Math.min(H-1.001,r));
+  const c0=c|0,r0=r|0,fc=c-c0,fr=r-r0,i=r0*W+c0;
+  return (Z[i]*(1-fc)+Z[i+1]*fc)*(1-fr)+(Z[i+W]*(1-fc)+Z[i+W+1]*fc)*fr;}
+
+let renderer,scene,cam,mesh,mat,water,labs=[];
+const yaw={v:0},pitch={v:-0.35};
+let sedTex,sedPx=null,chartTex=null;
+function init(){
+  sedTex=new THREE.TextureLoader().load('sediment.png',t=>{const c=document.createElement('canvas');c.width=t.image.width;c.height=t.image.height;const x=c.getContext('2d');x.drawImage(t.image,0,0);sedPx={w:c.width,h:c.height,d:x.getImageData(0,0,c.width,c.height).data};});
+  sedTex.minFilter=THREE.LinearFilter;
+  chartTex=new THREE.Texture();
+  renderer=new THREE.WebGLRenderer({antialias:!touch});renderer.setPixelRatio(Math.min(devicePixelRatio,touch?1.5:2));
+  document.body.prepend(renderer.domElement);
+  scene=new THREE.Scene();
+  cam=new THREE.PerspectiveCamera(60,1,5,120000);
+  const st=touch?2:1,w=Math.floor((W-1)/st)+1,h=Math.floor((H-1)/st)+1;
+  const pos=new Float32Array(w*h*3),dep=new Float32Array(w*h);
+  for(let r=0;r<h;r++)for(let c=0;c<w;c++){const k=r*w+c,z=Z[r*st*W+c*st];pos[k*3]=c*st*CELL;pos[k*3+1]=z;pos[k*3+2]=r*st*CELL;dep[k]=z;}
+  const idx=new Uint32Array((w-1)*(h-1)*6);let n=0;
+  for(let r=0;r<h-1;r++)for(let c=0;c<w-1;c++){const a=r*w+c,b=a+1,d=a+w,e=d+1;idx[n++]=a;idx[n++]=d;idx[n++]=b;idx[n++]=b;idx[n++]=d;idx[n++]=e;}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('dep',new THREE.BufferAttribute(dep,1));
+  g.setIndex(new THREE.BufferAttribute(idx,1));g.computeVertexNormals();
+  mat=new THREE.ShaderMaterial({extensions:{derivatives:true},uniforms:{ex:{value:EX},camPos:{value:new THREE.Vector3()},under:{value:0},sed:{value:sedTex},showSed:{value:1},chart:{value:chartTex},showChart:{value:0},gs:{value:new THREE.Vector2(W,H)}},
+  vertexShader:`attribute float dep;uniform float ex;uniform vec2 gs;varying vec2 vuv;varying float vd;varying vec3 vn;varying vec3 vw;
+    void main(){vd=dep;vuv=vec2((position.x/50.+.5)/gs.x,1.-(position.z/50.+.5)/gs.y);vec3 p=position;p.y*=ex;vn=normalize(vec3(normal.x,normal.y/ex,normal.z));vec4 w=modelMatrix*vec4(p,1.);vw=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader:`uniform vec3 camPos;uniform float under;uniform sampler2D sed;uniform float showSed;uniform sampler2D chart;uniform float showChart;varying vec2 vuv;varying float vd;varying vec3 vn;varying vec3 vw;
+    vec3 sea(float d){d=clamp(-d,0.,800.);
+      vec3 a=vec3(.55,.95,.85),b=vec3(.15,.75,.85),c=vec3(.10,.40,.80),e=vec3(.20,.12,.55),f=vec3(.10,.03,.25);
+      if(d<30.)return mix(a,b,d/30.);if(d<120.)return mix(b,c,(d-30.)/90.);if(d<350.)return mix(c,e,(d-120.)/230.);return mix(e,f,(d-350.)/450.);}
+    vec3 land(float h){return h<200.?mix(vec3(.25,.42,.22),vec3(.40,.45,.30),h/200.):mix(vec3(.40,.45,.30),vec3(.85,.85,.85),clamp((h-600.)/700.,0.,1.));}
+    void main(){vec3 n=normalize(vn);float l=.35+.65*max(dot(n,normalize(vec3(-.4,.8,-.3))),0.);
+      vec3 col=vd<0.?sea(vd):land(vd);if(showChart>.5){col=texture2D(chart,vuv).rgb;l=.55+.45*l;}if(vd<0.&&showSed>.5&&showChart<.5){vec4 sc=texture2D(sed,vuv);if(sc.a>.5)col=mix(col,sc.rgb,.8);}col*=l;
+      if(vd<0.&&showChart<.5){float s10=abs(fract(vd/10.+.5)-.5)/fwidth(vd/10.),s50=abs(fract(vd/50.+.5)-.5)/fwidth(vd/50.);
+        col=mix(col,col*.55,(1.-smoothstep(0.,1.,s10))*.45);col=mix(col,vec3(1.,.85,.4),(1.-smoothstep(0.,1.4,s50))*.65);}
+      float dist=length(vw-camPos);
+      if(under>.5){float fg=1.-exp(-dist/9000.);col=mix(col,vec3(.02,.12,.2),fg);}
+      else{float fg=1.-exp(-dist/45000.);col=mix(col,vec3(.62,.75,.85),fg*.7);}
+      gl_FragColor=vec4(col,1.);}`});
+  mesh=new THREE.Mesh(g,mat);scene.add(mesh);
+  water=new THREE.Mesh(new THREE.PlaneGeometry(W*CELL,H*CELL),new THREE.MeshBasicMaterial({color:0x1d7fa8,transparent:true,opacity:.32,side:THREE.DoubleSide,depthWrite:false}));
+  water.rotation.x=-Math.PI/2;water.position.set(W*CELL/2,0,H*CELL/2);scene.add(water);
+  buildSpots();buildExtras();gpsInit();resize();addEventListener('resize',resize);goHome(true);requestAnimationFrame(loop);
+}
+function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
+
+function buildSpots(){
+  const items=[...D.poi.map(p=>({...p,poi:1})),...D.spots];
+  const lm=new THREE.LineBasicMaterial({color:0xffb020});
+  items.forEach(s=>{
+    const x=s.c*CELL,zz=s.r*CELL,bot=zAt(s.c,s.r);
+    const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x,0,zz),new THREE.Vector3(x,1,zz)]);
+    const line=new THREE.Line(g,lm);line.userData={bot};scene.add(line);
+    const el=document.createElement('div');el.className='lab'+(s.home?' home':'');
+    el.innerHTML=`<b>${s.i?esc(s.i):(s.home?'H':'P')}</b><span>${esc(s.i?s.n.split(/[(:,]/)[0].trim():s.n.split(':')[0])}</span>`;
+    el.onclick=()=>show(s);$('labs').append(el);labs.push({s,el,line,x,zz,bot});
+    if(s.i){const o=document.createElement('option');o.value=s.i;o.textContent=s.i+'  '+s.n;$('sel').append(o);}
+  });
+  setLineEx();
+}
+let farmObjs=[],cabObjs=[],cabSeg=[];
+function buildExtras(){
+  const pm=new THREE.LineBasicMaterial({color:0xff5fa2});
+  D.polys.forEach(pl=>{const g=new THREE.BufferGeometry().setFromPoints(pl.map(([c,r])=>new THREE.Vector3(c*CELL,3,r*CELL)));const l=new THREE.LineLoop(g,pm);scene.add(l);farmObjs.push(l);});
+  D.farms.filter(f=>f.w!=='Fersk').forEach(f=>{const el=document.createElement('div');el.className='lab farm';el.innerHTML=`<b>F</b><span>${esc(f.n)}</span>`;
+    el.onclick=()=>{$('ic').innerHTML=`<h2>Fischfarm ${esc(f.n)}</h2><p><b>Betreiber:</b> ${esc(f.o)}</p><p><b>Arten:</b> ${esc(f.a)}</p><p><b>Wasser:</b> ${esc(f.w)}, Genehmigung ${esc(f.st.toLowerCase())}</p><p>Rund um Fischfarmen stehen oft Köhler und Pollack (Futterreste). Abstand halten: Anker- und Vertäuleinen reichen weit unter Wasser, nicht dazwischen fahren oder angeln.</p>`;$('info').style.display='block';};
+    $('labs').append(el);const L={s:{},el,line:null,x:f.p[0]*CELL,zz:f.p[1]*CELL,bot:0,farm:1};labs.push(L);farmObjs.push(L);});
+  const cm=new THREE.LineBasicMaterial({color:0xff2a2a});
+  D.cables.forEach(cb=>{const pts=[];for(let i=0;i<cb.p.length;i++){const [c,r]=cb.p[i];if(i){const [c0,r0]=cb.p[i-1],n=Math.ceil(Math.hypot(c-c0,r-r0));for(let k=1;k<n;k++){const cc=c0+(c-c0)*k/n,rr=r0+(r-r0)*k/n;pts.push([cc,rr]);}}pts.push([c,r]);
+      if(i)cabSeg.push([cb.p[i-1],cb.p[i],cb]);}
+    const pos=new Float32Array(pts.length*3);pts.forEach(([c,r],i)=>{pos[i*3]=c*CELL;pos[i*3+2]=r*CELL;});
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));const l=new THREE.Line(g,cm);l.userData.pts=pts;scene.add(l);cabObjs.push(l);});
+  setCabEx();
+}
+function setCabEx(){cabObjs.forEach(l=>{const a=l.geometry.attributes.position;l.userData.pts.forEach(([c,r],i)=>a.setY(i,Math.max(zAt(c,r),0)*EX+(zAt(c,r)<0?4:6)));a.needsUpdate=true;});}
+function sedAt(c,r){if(!sedPx)return null;const cnt={};const x0=Math.round((c+.5)/W*sedPx.w),y0=Math.round((r+.5)/H*sedPx.h);
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const x=x0+dx,y=y0+dy;if(x<0||y<0||x>=sedPx.w||y>=sedPx.h)continue;const i=(y*sedPx.w+x)*4;if(sedPx.d[i+3]<200)continue;
+    let b=-1,bd=1e9;D.sedLeg.forEach((L,k)=>{const d=(L.c[0]-sedPx.d[i])**2+(L.c[1]-sedPx.d[i+1])**2+(L.c[2]-sedPx.d[i+2])**2;if(d<bd){bd=d;b=k;}});if(bd<600)cnt[b]=(cnt[b]||0)+1;}
+  let best=null,bn=0;for(const k in cnt)if(cnt[k]>bn){bn=cnt[k];best=k;}return best===null?null:D.sedLeg[best].n;}
+function cableNear(c,r){let best=null,bd=1.6;for(const [a,b,cb] of cabSeg){const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((c-a[0])*dx+(r-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(c-a[0]-t*dx,r-a[1]-t*dy);if(d<bd){bd=d;best=cb;}}return best;}
+function setLineEx(){labs.forEach(l=>{const p=l.line.geometry.attributes.position;p.setY(0,Math.min(0,l.bot)*EX);p.setY(1,Math.max(0,l.bot)*EX+40);p.needsUpdate=true;});}
+function show(s){
+  const bot=zAt(s.c,s.r);
+  $('ic').innerHTML=`<h2>${s.i?esc(s.i)+'. ':''}${esc(s.n)}</h2>`+
+   (s.t?`<p><b>Tiefe laut Karte:</b> ${esc(s.t)}</p>`:'')+
+   `<p><b>Tiefe im 3D-Modell:</b> ${bot<0?Math.round(-bot)+' m':'Land / Ufer'}</p>`+
+   (s.f?`<p><b>Fisch:</b> ${esc(s.f)}</p>`:'')+(s.d?`<p><b>Fahrzeit:</b> ${esc(s.d)}</p>`:'')+
+   (s.txt?`<p>${esc(s.txt)}</p>`:'')+`<div class="row"><button id="iflyA">Hinfliegen (oben)</button><button id="iflyU">Abtauchen</button></div>`;
+  $('info').style.display='block';
+  $('iflyA').onclick=()=>flyTo(s,false);$('iflyU').onclick=()=>flyTo(s,true);
+}
+$('ix').onclick=()=>$('info').style.display='none';
+
+let anim=null;
+function flyTo(s,under){
+  const x=s.c*CELL,zz=s.r*CELL,bot=zAt(s.c,s.r)*EX;
+  const dist=under?900:2600,y=under?Math.min(-15,bot*0.4):Math.max(500,(bot>0?bot:0)+700);
+  let ang=yaw.v,bh=1e9;for(let k=0;k<24;k++){const A=yaw.v+k*Math.PI/12;let mh=-1e9;for(let j=1;j<=12;j++){const q=dist*j/12;mh=Math.max(mh,zAt((x+Math.sin(A)*q)/CELL,(zz+Math.cos(A)*q)/CELL));}if(mh<bh-1){bh=mh;ang=A;}}
+  const tx=x+Math.sin(ang)*dist,tz=zz+Math.cos(ang)*dist;
+  const tyaw=Math.atan2(tx-x,tz-zz);const lookY=Math.min(bot,0)*0.8;
+  const tp=Math.atan2(lookY-y,dist);
+  anim={t:0,from:cam.position.clone(),to:new THREE.Vector3(tx,y,tz),y0:yaw.v,y1:tyaw,p0:pitch.v,p1:tp};
+}
+function goHome(now){const h=D.poi.find(p=>p.home);const x=h.c*CELL,zz=h.r*CELL;
+  const t=D.spots.find(q=>q.i===3),dx=t.c*CELL-x,dz=t.r*CELL-zz,l=Math.hypot(dx,dz);
+  const to=new THREE.Vector3(x-dx/l*1500,700,zz-dz/l*1500);
+  if(now){cam.position.copy(to);yaw.v=Math.atan2(-dx,-dz);pitch.v=-0.22;}else flyTo(h,false);}
+
+// ---- GPS ----
+function utmFwd(lat,lon){const a=6378137,f=1/298.257222101,k0=.9996,e2=f*(2-f),ep2=e2/(1-e2),L=lat*Math.PI/180,lo=(lon-9)*Math.PI/180,
+  N=a/Math.sqrt(1-e2*Math.sin(L)**2),T=Math.tan(L)**2,C=ep2*Math.cos(L)**2,A=Math.cos(L)*lo,
+  M=a*((1-e2/4-3*e2*e2/64-5*e2**3/256)*L-(3*e2/8+3*e2*e2/32+45*e2**3/1024)*Math.sin(2*L)+(15*e2*e2/256+45*e2**3/1024)*Math.sin(4*L)-(35*e2**3/3072)*Math.sin(6*L));
+  const x=k0*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep2)*A**5/120)+500000,
+  y=k0*(M+N*Math.tan(L)*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep2)*A**6/720));return [x,y];}
+let boat=null,gps=null,follow=false,track=[],trackLine=null,lastFix=null,head=0;
+function gpsInit(){
+  const g=new THREE.ConeGeometry(70,220,4);g.rotateX(Math.PI/2);
+  boat=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0xff3b30}));boat.visible=false;scene.add(boat);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(120,150,32),new THREE.MeshBasicMaterial({color:0xff3b30,side:THREE.DoubleSide,transparent:true,opacity:.7}));ring.rotation.x=-Math.PI/2;boat.add(ring);ring.rotation.x=0;ring.rotateX(-Math.PI/2);
+  trackLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xff3b30}));scene.add(trackLine);
+}
+function onFix(p){const {latitude:la,longitude:lo,accuracy:acc,heading:hd,speed:sp}=p.coords;const [x,y]=utmFwd(la,lo);
+  const c=(x-299025)/50,r=(6685975-y)/50;const inside=c>=0&&r>=0&&c<=W-1&&r<=H-1;
+  if(lastFix){const dx=c-lastFix.c,dr=r-lastFix.r;if(Math.hypot(dx,dr)*50>8)head=Math.atan2(dx,dr);}
+  if(hd!=null&&!isNaN(hd)&&sp>0.5)head=Math.PI-hd*Math.PI/180;
+  lastFix={c,r,la,lo,acc,sp,t:Date.now(),inside};
+  if(inside){if(!track.length||Math.hypot(c-track[track.length-1][0],r-track[track.length-1][1])*50>15){track.push([c,r]);if(track.length>5000)track.shift();
+      trackLine.geometry.setFromPoints(track.map(([c,r])=>new THREE.Vector3(c*CELL,5,r*CELL)));}
+    boat.visible=true;boat.position.set(c*CELL,30,r*CELL);boat.rotation.y=head;}
+  updGps();}
+function updGps(){const b=$('gpsbox');b.style.display='block';const f=lastFix;if(!f){b.textContent='Warte auf GPS …';return;}
+  if(!f.inside){b.innerHTML=`<b>Außerhalb der Karte</b><br>${dm(f.la,'N')} ${dm(f.lo,'E')}`;return;}
+  const d=zAt(f.c,f.r);let best=null,bd=1e9;D.spots.forEach(s=>{const q=Math.hypot(s.c-f.c,s.r-f.r)*50;if(q<bd){bd=q;best=s;}});
+  const brg=((Math.atan2(best.c-f.c,-(best.r-f.r))*180/Math.PI)+360)%360;
+  const sd=d<0&&sedPx?sedAt(f.c,f.r):null,cb=cableNear(f.c,f.r);
+  b.innerHTML=`<b style="color:#ff6b5e;font:700 20px 'Barlow Semi Condensed'">${d<0?Math.round(-d)+' m unter dir':'an Land/Ufer'}</b> <small>(Modell, ±${Math.round(f.acc)} m GPS${f.sp!=null?', '+(f.sp*1.944).toFixed(1)+' kn':''})</small><br>${dm(f.la,'N')} ${dm(f.lo,'E')}<br>Nächster Spot: <b>${esc(best.i)}. ${esc(best.n.split(/[(:,]/)[0])}</b> ${bd<1000?Math.round(bd)+' m':(bd/1000).toFixed(1)+' km'}, Kurs ${Math.round(brg)}°`+(sd?`<br>Boden: ${esc(sd)}`:'')+(cb?`<br><span style="color:#ff6b6b">⚠ Seekabel in der Nähe</span>`:'');}
+$('bGps').onclick=e=>{if(gps!==null){navigator.geolocation.clearWatch(gps);gps=null;e.target.classList.remove('on');e.target.textContent='GPS starten';return;}
+  if(!navigator.geolocation){$('gpsbox').style.display='block';$('gpsbox').textContent='Dieses Gerät bietet kein GPS im Browser.';return;}
+  e.target.classList.add('on');e.target.textContent='GPS aus';updGps();
+  gps=navigator.geolocation.watchPosition(onFix,err=>{$('gpsbox').style.display='block';$('gpsbox').textContent='GPS-Fehler: '+err.message+' (Standortfreigabe erlauben)';},{enableHighAccuracy:true,maximumAge:2000,timeout:30000});
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});}catch(_){}};
+$('bMenu').onclick=()=>$('hud').classList.toggle('min');
+$('bFol').onclick=e=>{follow=e.target.classList.toggle('on');};
+$('bTrk').onclick=()=>{track=[];trackLine.geometry.setFromPoints([]);};
+// depth picking
+function utmInv(E,N){const a=6378137,f=1/298.257222101,k0=.9996,e2=f*(2-f),ep2=e2/(1-e2),x=E-500000,M=N/k0,
+  mu=M/(a*(1-e2/4-3*e2*e2/64-5*e2**3/256)),e1=(1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2)),
+  p1=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+(151*e1**3/96)*Math.sin(6*mu),
+  C1=ep2*Math.cos(p1)**2,T1=Math.tan(p1)**2,N1=a/Math.sqrt(1-e2*Math.sin(p1)**2),R1=a*(1-e2)/(1-e2*Math.sin(p1)**2)**1.5,Dd=x/(N1*k0),
+  lat=p1-(N1*Math.tan(p1)/R1)*(Dd*Dd/2-(5+3*T1+10*C1-4*C1*C1-9*ep2)*Dd**4/24+(61+90*T1+298*C1+45*T1*T1-252*ep2-3*C1*C1)*Dd**6/720),
+  lon=(Dd-(1+2*T1+C1)*Dd**3/6+(5-2*C1+28*T1-3*C1*C1+8*ep2+24*T1*T1)*Dd**5/120)/Math.cos(p1);
+  return [lat*180/Math.PI,9+lon*180/Math.PI];}
+const dm=(v,h)=>{const d=Math.floor(v),m=(v-d)*60;return `${h} ${d}°${m.toFixed(3).padStart(6,'0')}'`;};
+function pick(cx,cy){const r=new THREE.Vector3((cx/innerWidth)*2-1,-(cy/innerHeight)*2+1,.5).unproject(cam).sub(cam.position).normalize();
+  const o=cam.position;let t=0,prev=0;
+  for(let i=0;i<4000&&t<60000;i++){const st=Math.max(8,t*.006);t+=st;const x=o.x+r.x*t,z=o.z+r.z*t,y=o.y+r.y*t;
+    if(x<0||z<0||x>(W-1)*CELL||z>(H-1)*CELL){if(i>5&&r.y>=0)return null;continue;}
+    if(y<=zAt(x/CELL,z/CELL)*EX){let a=prev,b=t;for(let k=0;k<20;k++){const m=(a+b)/2;const yy=o.y+r.y*m;if(yy<=zAt((o.x+r.x*m)/CELL,(o.z+r.z*m)/CELL)*EX)b=m;else a=m;}
+      const X=o.x+r.x*b,Zz=o.z+r.z*b,c=X/CELL,rr=Zz/CELL,ll=utmInv(299025+c*50,6685975-rr*50);return {c,r:rr,d:zAt(c,rr),lat:ll[0],lon:ll[1],dist:b};}
+    prev=t;}
+  return null;}
+const tip=$('tip');let hov=null,pins=[];
+function tipText(h){const sd=h.d<0&&$('bSed').classList.contains('on')?sedAt(h.c,h.r):null,cb=$('bCab').classList.contains('on')?cableNear(h.c,h.r):null;
+  return `<b>${h.d<0?Math.round(-h.d)+' m tief':'Land, '+Math.round(h.d)+' m hoch'}</b><br>${dm(h.lat,'N')}  ${dm(h.lon,'E')}`+(sd?`<br>Boden: ${esc(sd)}`:'')+(cb?`<br><span style="color:#ff6b6b">⚠ Seekabel ${esc(cb.kv)} kV (${esc(cb.o)}): Hängergefahr</span>`:'');}
+addEventListener('pointermove',e=>{if(e.target!==cv()||drag&&drag.moved||e.pointerType==='touch'){tip.style.display='none';return;}hov={x:e.clientX,y:e.clientY};});
+addEventListener('pointerleave',()=>{hov=null;tip.style.display='none';});
+function addPin(h){const el=document.createElement('div');el.className='lab pin';el.innerHTML=`<b>${h.d<0?Math.round(-h.d)+' m':'Land'}</b><span>${dm(h.lat,'N')} ${dm(h.lon,'E')}</span>`;
+  el.title='Klicken zum Entfernen';const L={s:{},el,line:null,x:h.c*CELL,zz:h.r*CELL,bot:h.d,pin:1};el.onclick=()=>{el.remove();labs.splice(labs.indexOf(L),1);};
+  $('labs').append(el);labs.push(L);}
+$('bPins').onclick=()=>{labs.filter(l=>l.pin).forEach(l=>{l.el.remove();labs.splice(labs.indexOf(l),1);});};
+// controls
+const keys={};addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;keys[e.code]=1;});addEventListener('keyup',e=>keys[e.code]=0);
+let drag=null;
+const cv=()=>renderer.domElement;
+addEventListener('pointerdown',e=>{if(e.target!==cv())return;if(touch&&e.clientX<innerWidth*0.35&&e.clientY>innerHeight-200)return;drag={x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,id:e.pointerId,moved:false};});
+addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const s=touch?0.006:0.004;if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<=6)return;yaw.v-=(e.clientX-drag.x)*s;pitch.v=Math.max(-1.5,Math.min(1.2,pitch.v-(e.clientY-drag.y)*s));drag.x=e.clientX;drag.y=e.clientY;if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>6){drag.moved=true;anim=null;}});
+addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.id){if(!drag.moved){const h=pick(e.clientX,e.clientY);if(h){addPin(h);if(e.pointerType==='touch'){tip.innerHTML=tipText(h);tip.style.display='block';tip.style.transform=`translate(${Math.min(e.clientX+14,innerWidth-230)}px,${Math.max(e.clientY-60,4)}px)`;setTimeout(()=>tip.style.display='none',3000);}}}drag=null;}});
+let speedMul=1;addEventListener('wheel',e=>{if(e.target!==cv())return;speedMul=Math.max(.2,Math.min(8,speedMul*(e.deltaY>0?.85:1.18)));},{passive:true});
+// joystick
+let stick={x:0,y:0,id:null};const sk=$('stick'),kn=$('knob');
+sk.addEventListener('pointerdown',e=>{stick.id=e.pointerId;sk.setPointerCapture(e.pointerId);mv(e);});
+sk.addEventListener('pointermove',e=>{if(e.pointerId===stick.id)mv(e);});
+const endS=e=>{if(e.pointerId===stick.id){stick={x:0,y:0,id:null};kn.style.left=kn.style.top='40px';}};
+sk.addEventListener('pointerup',endS);sk.addEventListener('pointercancel',endS);
+function mv(e){const r=sk.getBoundingClientRect();let x=(e.clientX-r.left-60)/50,y=(e.clientY-r.top-60)/50;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l;}stick.x=x;stick.y=y;kn.style.left=(40+x*40)+'px';kn.style.top=(40+y*40)+'px';}
+let vz=0;const hold=(id,v)=>{const b=$(id);b.addEventListener('pointerdown',()=>vz=v);['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t,()=>vz=0));};
+hold('tUp',1);hold('tDn',-1);
+
+$('bWater').onclick=e=>{water.visible=!water.visible;e.target.classList.toggle('on',water.visible);};
+$('bLab').onclick=e=>{const on=e.target.classList.toggle('on');labs.forEach(l=>{if(l.pin||l.farm)return;l.el.style.display=on?'':'none';l.line.visible=on;});};
+const exs=[1,2,3,5];$('bEx').onclick=e=>{EX=exs[(exs.indexOf(EX)+1)%exs.length];mat.uniforms.ex.value=EX;e.target.textContent='Überhöhung '+EX+'×';setLineEx();setCabEx();};
+$('bChart').onclick=e=>{const on=e.target.classList.toggle('on');if(on&&!chartTex.image){e.target.textContent='Seekarte lädt …';new THREE.TextureLoader().load('seekarte.jpg',t=>{t.anisotropy=renderer.capabilities.getMaxAnisotropy();t.minFilter=THREE.LinearMipmapLinearFilter;mat.uniforms.chart.value=t;chartTex=t;e.target.textContent='Seekarte';mat.uniforms.showChart.value=1;});return;}mat.uniforms.showChart.value=on?1:0;};
+$('bSed').onclick=e=>{mat.uniforms.showSed.value=e.target.classList.toggle('on')?1:0;};
+$('bFarm').onclick=e=>{const on=e.target.classList.toggle('on');farmObjs.forEach(o=>{if(o.el){o.hidden=!on;o.el.style.display=on?'':'none';}else o.visible=on;});};
+$('bCab').onclick=e=>{const on=e.target.classList.toggle('on');cabObjs.forEach(o=>o.visible=on);};
+$('bHome').onclick=()=>goHome(false);
+$('sel').onchange=e=>{const s=D.spots.find(x=>x.i==e.target.value);if(s){show(s);flyTo(s,false);}e.target.value='';};
+
+const f0=()=>drag&&drag.moved;
+let last=performance.now();const v=new THREE.Vector3();
+function loop(t){
+  const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(anim){anim.t=Math.min(1,anim.t+dt/2.2);const k=anim.t<.5?2*anim.t*anim.t:1-(-2*anim.t+2)**2/2;
+    cam.position.lerpVectors(anim.from,anim.to,k);let dy=anim.y1-anim.y0;dy=Math.atan2(Math.sin(dy),Math.cos(dy));yaw.v=anim.y0+dy*k;pitch.v=anim.p0+(anim.p1-anim.p0)*k;if(anim.t>=1)anim=null;}
+  if(follow&&lastFix&&lastFix.inside&&!(f0())){const bx=lastFix.c*CELL,bz=lastFix.r*CELL;const tx=bx-Math.sin(head)*1400,tz=bz-Math.cos(head)*1400;cam.position.lerp(v.set(tx,Math.max(700,zAt(tx/CELL,tz/CELL)*EX+400),tz),.05);yaw.v=Math.atan2(cam.position.x-bx,cam.position.z-bz);pitch.v=-.35;}
+  const p=cam.position;const ground=zAt(p.x/CELL,p.z/CELL)*EX;
+  const alt=Math.abs(p.y-ground);
+  let sp=Math.max(60,Math.min(4000,alt*1.2))*speedMul*(keys.ShiftLeft||keys.ShiftRight?4:1);
+  let f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-stick.y;
+  let s=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+stick.x;
+  let u=(keys.KeyE||keys.Space?1:0)-(keys.KeyQ||keys.KeyC?1:0)+vz;
+  if(f||s||u)anim=null;
+  const fx=-Math.sin(yaw.v)*Math.cos(pitch.v),fy=Math.sin(pitch.v),fz=-Math.cos(yaw.v)*Math.cos(pitch.v);
+  p.x+=(fx*f+Math.cos(yaw.v)*s)*sp*dt;p.z+=(fz*f-Math.sin(yaw.v)*s)*sp*dt;p.y+=(fy*f+u)*sp*dt;
+  p.x=Math.max(0,Math.min((W-1)*CELL,p.x));p.z=Math.max(0,Math.min((H-1)*CELL,p.z));
+  const g2=zAt(p.x/CELL,p.z/CELL)*EX;if(p.y<g2+8)p.y=g2+8;if(p.y>25000)p.y=25000;
+  cam.lookAt(v.set(p.x+fx,p.y+fy,p.z+fz));
+  const under=p.y<0;mat.uniforms.under.value=under?1:0;mat.uniforms.camPos.value.copy(p);
+  scene.background=new THREE.Color(under?0x03141f:0x9fc0d4);
+  const gm=g2/EX;
+  $('depth').innerHTML=(gm<0?'Grund '+Math.round(-gm)+' m tief':'über Land '+Math.round(gm)+' m')+`<small>${under?'Du bist '+Math.round(-p.y/EX)+' m unter Wasser':'Flughöhe '+Math.round(p.y/EX)+' m'} · Überhöhung ${EX}×</small>`;
+  renderer.render(scene,cam);
+  const w2=innerWidth/2,h2=innerHeight/2;
+  if(hov&&!(drag&&drag.moved)){const h=pick(hov.x,hov.y);if(h){tip.innerHTML=tipText(h);tip.style.display='block';tip.style.transform=`translate(${Math.min(hov.x+16,innerWidth-230)}px,${hov.y+16}px)`;}else tip.style.display='none';}
+  labs.forEach(l=>{if(l.hidden)return;if(!l.pin&&!l.farm&&!$('bLab').classList.contains('on'))return;
+    v.set(l.x,l.pin?l.bot*EX:l.farm?30:Math.max(0,l.bot)*EX+60,l.zz);const d=v.distanceTo(p);v.project(cam);
+    const vis=v.z<1&&d<(l.farm?12000:30000)&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.1;
+    l.el.style.display=vis?'':'none';if(vis){l.el.style.transform=`translate(${v.x*w2+w2}px,${-v.y*h2+h2}px) translate(-50%,-100%)`;l.el.style.opacity=d>15000?.6:1;}});
+  requestAnimationFrame(loop);
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+load().catch(e=>{$('load').textContent='Fehler beim Laden: '+e.message;});
+}
+</script>
+</body>
+</html>
