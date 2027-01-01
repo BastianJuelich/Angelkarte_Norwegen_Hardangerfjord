@@ -89,6 +89,8 @@ select{max-width:100%;flex:1 1 200px}
     <button id="bFlow">Strompfeile</button>
     <button id="bCatch" style="background:#1f6b3a;border-color:#2f9a55">+ Fang</button>
     <button id="bBook">Fangbuch</button>
+    <button id="bHeat">Fang-Heatmap</button>
+    <button id="bHub" style="background:#2a3f7a;border-color:#4a63b0">☰ Tour, Packliste, Wetter …</button>
   </div>
   <div id="tide"><div class="nav"><button id="tPrev" aria-label="Vortag">◀</button><span id="tDay"></span><button id="tNext" aria-label="Folgetag">▶</button><button id="tToday">Heute</button></div>
     <canvas id="tCan" width="640" height="180" aria-label="Gezeitenkurve"></canvas>
@@ -252,7 +254,7 @@ function onFix(p){const {latitude:la,longitude:lo,accuracy:acc,heading:hd,speed:
   const c=(x-299025)/50,r=(6685975-y)/50;const inside=c>=0&&r>=0&&c<=W-1&&r<=H-1;
   if(lastFix){const dx=c-lastFix.c,dr=r-lastFix.r;if(Math.hypot(dx,dr)*50>8)head=Math.atan2(dx,dr);}
   if(hd!=null&&!isNaN(hd)&&sp>0.5)head=Math.PI-hd*Math.PI/180;
-  lastFix={c,r,la,lo,acc,sp,t:Date.now(),inside};
+  lastFix={c,r,la,lo,acc,sp,t:Date.now(),inside};hookFix(lastFix);
   if(inside){if(!track.length||Math.hypot(c-track[track.length-1][0],r-track[track.length-1][1])*50>15){track.push([c,r]);if(track.length>5000)track.shift();
       trackLine.geometry.setFromPoints(track.map(([c,r])=>new THREE.Vector3(c*CELL,5,r*CELL)));}
     boat.visible=true;boat.position.set(c*CELL,30,r*CELL);boat.rotation.y=head;}
@@ -262,7 +264,7 @@ function updGps(){const b=$('gpsbox');b.style.display='block';const f=lastFix;if
   const d=zAt(f.c,f.r);let best=null,bd=1e9;D.spots.forEach(s=>{const q=Math.hypot(s.c-f.c,s.r-f.r)*50;if(q<bd){bd=q;best=s;}});
   const brg=((Math.atan2(best.c-f.c,-(best.r-f.r))*180/Math.PI)+360)%360;
   const sd=d<0&&sedPx?sedAt(f.c,f.r):null,cb=cableNear(f.c,f.r);
-  b.innerHTML=`<b style="color:#ff6b5e;font:700 20px 'Barlow Semi Condensed'">${d<0?Math.round(-d)+' m unter dir':'an Land/Ufer'}</b> <small>(Modell, ±${Math.round(f.acc)} m GPS${f.sp!=null?', '+(f.sp*1.944).toFixed(1)+' kn':''})</small><br>${dm(f.la,'N')} ${dm(f.lo,'E')}<br>Nächster Spot: <b>${esc(best.i)}. ${esc(best.n.split(/[(:,]/)[0])}</b> ${bd<1000?Math.round(bd)+' m':(bd/1000).toFixed(1)+' km'}, Kurs ${Math.round(brg)}°`+(sd?`<br>Boden: ${esc(sd)}`:'')+(cb?`<br><span style="color:#ff6b6b">⚠ Seekabel in der Nähe</span>`:'');}
+  b.innerHTML=`<b style="color:#ff6b5e;font:700 20px 'Barlow Semi Condensed'">${d<0?Math.round(-d)+' m unter dir':'an Land/Ufer'}</b> <small>(Modell, ±${Math.round(f.acc)} m GPS${f.sp!=null?', '+(f.sp*1.944).toFixed(1)+' kn':''})</small><br>${dm(f.la,'N')} ${dm(f.lo,'E')}<br>Nächster Spot: <b>${esc(best.i)}. ${esc(best.n.split(/[(:,]/)[0])}</b> ${bd<1000?Math.round(bd)+' m':(bd/1000).toFixed(1)+' km'}, Kurs ${Math.round(brg)}°`+(sd?`<br>Boden: ${esc(sd)}`:'')+(cb?`<br><span style="color:#ff6b6b">⚠ Seekabel in der Nähe</span>`:'')+extraGps(f,d);}
 $('bGps').onclick=e=>{if(gps!==null){navigator.geolocation.clearWatch(gps);gps=null;e.target.classList.remove('on');e.target.textContent='GPS starten';return;}
   if(!navigator.geolocation){$('gpsbox').style.display='block';$('gpsbox').textContent='Dieses Gerät bietet kein GPS im Browser.';return;}
   e.target.classList.add('on');e.target.textContent='GPS aus';updGps();
@@ -381,7 +383,7 @@ function drawTide(){if(!TIDE||!$('tide').classList.contains('show'))return;
   let txt='';const ex=TIDE.filter(e=>e[0]>=t0&&e[0]<t1).map(e=>(e[2]?'<b>HW</b> ':'<b>NW</b> ')+hm(e[0])+' ('+(e[1]/100).toFixed(2).replace('.',',')+' m)');
   txt=ex.join(' · ');
   if(now>=t0-43200&&now<t1){const n=TIDE.find(e=>e[0]>now);if(n){const m=Math.round((n[0]-now)/60);txt='Jetzt <b>'+(n[2]?'steigend':'fallend')+'</b>, '+(n[2]?'Hochwasser':'Niedrigwasser')+' in '+(m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min')+' (Stromwechsel)<br>'+txt;}}
-  $('tTxt').innerHTML=txt||'Für diesen Tag keine Daten (nur 2027 gespeichert).';
+  $('tTxt').innerHTML=(txt||'Für diesen Tag keine Daten (nur 2027 gespeichert).')+'<br>'+sunLine(new Date(t0*1000+12*3600e3));
   drawCur();
 }
 const DIRS=['N','NO','O','SO','S','SW','W','NW'];
@@ -471,8 +473,8 @@ function catchForm(){const w=whereNow(),t=Date.now(),d=w.c!=null?zAt(w.c,w.r):nu
   $('fCancel').onclick=closeDlg;let photo=null;
   $('fPh').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{photo=await shrink(f);$('fPrev').src=photo;$('fPrev').style.display='block';}catch(_){alert('Foto konnte nicht gelesen werden.');}};
   $('fSave').onclick=async()=>{if(photo){try{await photoPut(t,photo);}catch(_){alert('Foto konnte nicht gespeichert werden (Speicher voll?). Der Fang wird ohne Foto gespeichert.');photo=null;}}const num=v=>v===''?null:+String(v).replace(',','.');
-    BOOK.push({t,art:$('fArt').value,cm:num($('fCm').value),kg:num($('fKg').value),koeder:$('fKoe').value.trim(),fangtiefe:num($('fFt').value),who:$('fWho').value.trim(),note:$('fNote').value.trim(),rel:$('fRel').checked,foto:!!photo,c:w.c,r:w.r,lat:w.la,lon:w.lo,src:w.src,tiefe,tide:tideTxt(t),strom:curData?curTxt():''});
-    saveBook();drawCatches();closeDlg();};}
+    BOOK.push({t,art:$('fArt').value,cm:num($('fCm').value),kg:num($('fKg').value),koeder:$('fKoe').value.trim(),fangtiefe:num($('fFt').value),who:$('fWho').value.trim(),note:$('fNote').value.trim(),rel:$('fRel').checked,foto:!!photo,tour:tourOf(t),c:w.c,r:w.r,lat:w.la,lon:w.lo,src:w.src,tiefe,tide:tideTxt(t),strom:curData?curTxt():''});
+    saveBook();drawCatches();if($('bHeat').classList.contains('on'))drawHeat();closeDlg();};}
 function bookView(){const mit=BOOK.filter(b=>!b.rel);const by={};BOOK.forEach(b=>{by[b.art]=by[b.art]||{n:0,kg:0,max:0};by[b.art].n++;by[b.art].kg+=b.kg||0;by[b.art].max=Math.max(by[b.art].max,b.cm||0);});
   const kgMit=mit.reduce((a,b)=>a+(b.kg||0),0);
   openDlg(`<h2>Fangbuch (${BOOK.length} ${BOOK.length===1?'Fisch':'Fische'})</h2>
@@ -483,18 +485,188 @@ function bookView(){const mit=BOOK.filter(b=>!b.rel);const by={};BOOK.forEach(b=
   <div class="row"><button id="bCsv">Als Excel-Datei (CSV) speichern</button><button id="bBak">Sicherung speichern</button><button id="bImp">Sicherung laden</button><button id="bClose">Schließen</button></div>
   <p style="font-size:12px;color:var(--mute)">Die Fänge liegen im Speicher der App auf diesem Gerät. „Sicherung speichern“ legt eine Datei in deinen Downloads ab. Mit „Sicherung laden“ kannst du sie wiederherstellen oder die Fänge von einem anderen Tablet dazuholen (doppelte werden übersprungen).</p>
   <input id="fImp" type="file" accept=".json,application/json" style="display:none">`);
-  $('bBak').onclick=async()=>{const d=new Date();const fotos={};for(const b of BOOK)if(b.foto){const u=await photoGet(b.t);if(u)fotos[b.t]=u;}const blob=new Blob([JSON.stringify({app:'fjordkarte-fangbuch',v:2,fänge:BOOK,fotos})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Fangbuch_Sicherung_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.json';a.click();};
+  $('bBak').onclick=async()=>{const d=new Date();const fotos={};for(const b of BOOK)if(b.foto){const u=await photoGet(b.t);if(u)fotos[b.t]=u;}const blob=new Blob([JSON.stringify({app:'fjordkarte-fangbuch',v:3,fänge:BOOK,fotos,touren:ST.tours,ausruestung:ST.gear})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Fangbuch_Sicherung_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.json';a.click();};
   $('bImp').onclick=()=>$('fImp').click();
   $('fImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const arr=Array.isArray(j)?j:j['fänge'];if(!Array.isArray(arr))throw 0;
     const key=b=>b.t+'|'+b.art+'|'+(b.cm||'')+'|'+(b.who||'');const have=new Set(BOOK.map(key));let n=0;for(const b of arr){if(b&&b.t&&b.art&&!have.has(key(b))){if(b.foto&&j.fotos&&j.fotos[b.t]){try{await photoPut(b.t,j.fotos[b.t]);}catch(_){b.foto=false;}}else b.foto=false;BOOK.push(b);have.add(key(b));n++;}}
-    BOOK.sort((a,b)=>a.t-b.t);saveBook();drawCatches();bookView();alert(n+' Fänge hinzugefügt.');}catch(_){alert('Die Datei ist keine Fangbuch-Sicherung.');}};
+    if(Array.isArray(j.touren)){const ids=new Set(ST.tours.map(t=>t.id));j.touren.forEach(t=>{if(!ids.has(t.id)){t.status=t.status==='aktiv'?'fertig':t.status;ST.tours.push(t);}});}if(Array.isArray(j.ausruestung)&&j.ausruestung.length&&confirm('Die Sicherung enthält auch eine Ausrüstungsliste ('+j.ausruestung.length+' Sachen). Deine jetzige Liste damit ersetzen?'))ST.gear=j.ausruestung;saveST();BOOK.sort((a,b)=>a.t-b.t);saveBook();drawCatches();bookView();alert(n+' Fänge hinzugefügt.');}catch(_){alert('Die Datei ist keine Fangbuch-Sicherung.');}};
   $('bClose').onclick=closeDlg;
   $('dlgBox').querySelectorAll('.ph').forEach(bt=>bt.onclick=()=>photoGet(+bt.dataset.t).then(u=>u&&showPhoto(u)));
   $('dlgBox').querySelectorAll('.del').forEach(bt=>bt.onclick=()=>{const i=+bt.dataset.i;if(confirm('Diesen Fang löschen?')){if(BOOK[i].foto)photoDel(BOOK[i].t);BOOK.splice(i,1);saveBook();drawCatches();bookView();}});
-  $('bCsv').onclick=()=>{const H=['Datum','Angler','Art','Länge cm','Gewicht kg','Köder','Fangtiefe m','Wassertiefe m','Tide','Strömung','Breitengrad','Längengrad','Ortsquelle','zurückgesetzt','Foto','Notiz'];
-    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const rows=BOOK.map(b=>[fdate(b.t),b.who,b.art,b.cm,b.kg!=null?String(b.kg).replace('.',','):'',b.koeder,b.fangtiefe,b.tiefe,b.tide,b.strom,b.lat!=null?b.lat.toFixed(5).replace('.',','):'',b.lon!=null?b.lon.toFixed(5).replace('.',','):'',b.src,b.rel?'ja':'nein',b.foto?'ja':'',b.note].map(q).join(';'));
+  $('bCsv').onclick=()=>{const H=['Datum','Angler','Art','Länge cm','Gewicht kg','Köder','Fangtiefe m','Wassertiefe m','Tide','Strömung','Breitengrad','Längengrad','Ortsquelle','zurückgesetzt','Foto','Tour','Notiz'];
+    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const rows=BOOK.map(b=>[fdate(b.t),b.who,b.art,b.cm,b.kg!=null?String(b.kg).replace('.',','):'',b.koeder,b.fangtiefe,b.tiefe,b.tide,b.strom,b.lat!=null?b.lat.toFixed(5).replace('.',','):'',b.lon!=null?b.lon.toFixed(5).replace('.',','):'',b.src,b.rel?'ja':'nein',b.foto?'ja':'',(ST.tours.find(t=>t.id===b.tour)||{}).name||'',b.note].map(q).join(';'));
     const blob=new Blob(['\ufeff'+[H.map(q).join(';'),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Fangbuch_Hardanger.csv';a.click();};}
 $('bCatch').onclick=catchForm;$('bBook').onclick=bookView;
+$('bHub').onclick=()=>hub();$('bHeat').onclick=e=>{e.target.classList.toggle('on');drawHeat();};
+// ================= Touren, Ausrüstung, Packliste, Wetter, Sonne/Mond, Drift, Tiefenalarm, Heatmap, Regeln =================
+let ST={gear:null,tours:[],active:null,alarm:{on:false,flach:null,tief:null}};
+try{const o=JSON.parse(localStorage.getItem('fk_state')||'null');if(o)ST=Object.assign(ST,o);}catch(_){}
+const saveST=()=>{try{localStorage.setItem('fk_state',JSON.stringify(ST));}catch(_){alert('Speicher voll – bitte eine Sicherung machen und alte Touren löschen.');}if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});};
+if(!ST.gear)fetch('gear.json').then(r=>r.json()).then(g=>{if(!ST.gear){ST.gear=g;saveST();}}).catch(()=>{ST.gear=[];});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const activeTour=()=>ST.tours.find(t=>t.id===ST.active)||null;
+const dstr=d=>{const x=new Date(d);return x.getDate()+'.'+(x.getMonth()+1)+'.'+x.getFullYear();};
+const isoDay=d=>{const x=new Date(d);return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate());};
+function tourOf(t){const a=activeTour();if(a)return a.id;const d=isoDay(t);const m=ST.tours.find(x=>x.von&&x.bis&&d>=x.von&&d<=x.bis);return m?m.id:null;}
+function trackKm(tr){let s=0;for(let i=1;i<tr.length;i++){const [,a,b]=tr[i-1],[,c,d]=tr[i];const dy=(c-a)*111.2,dx=(d-b)*111.2*Math.cos(a*Math.PI/180);s+=Math.hypot(dx,dy);}return s;}
+let tourLine=null;
+function showTourTrack(t){if(tourLine){scene.remove(tourLine);tourLine=null;}if(!t||!t.track||t.track.length<2)return;
+  const pts=t.track.map(([,la,lo])=>{const [x,y]=utmFwd(la,lo);return new THREE.Vector3((x-299025)/50*CELL,6,(6685975-y)/50*CELL);});
+  tourLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xffb020}));scene.add(tourLine);}
+
+// ---- Dialog mit Reitern ----
+const TABS=[['tour','Touren'],['pack','Packliste'],['gear','Ausrüstung'],['wx','Wetter'],['sun','Sonne & Mond'],['alarm','Tiefenalarm'],['rules','Regeln']];
+let curTab='tour';
+function hub(tab){curTab=tab||curTab;const body={tour:tourTab,pack:packTab,gear:gearTab,wx:wxTab,sun:sunTab,alarm:alarmTab,rules:rulesTab}[curTab]();
+  openDlg(`<div class="row" style="margin:0 0 8px">${TABS.map(([k,n])=>`<button data-tab="${k}" class="${k===curTab?'on':''}" style="min-height:34px;padding:0 10px">${n}</button>`).join('')}<button id="hClose" style="min-height:34px;margin-left:auto">✕</button></div><div id="hubBody">${body}</div>`);
+  $('dlgBox').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>hub(b.dataset.tab));$('hClose').onclick=closeDlg;
+  ({tour:tourWire,pack:packWire,gear:gearWire,wx:wxWire,sun:sunWire,alarm:alarmWire,rules:()=>{}})[curTab]();}
+
+// ---- Touren ----
+function tourStats(t){const f=BOOK.filter(b=>b.tour===t.id);const kg=f.filter(b=>!b.rel).reduce((a,b)=>a+(b.kg||0),0);return {n:f.length,kg,km:trackKm(t.track||[])};}
+function tourTab(){const a=activeTour();
+  const rows=ST.tours.slice().sort((x,y)=>(y.von||'').localeCompare(x.von||'')).map(t=>{const s=tourStats(t);const st={geplant:'📝 geplant',aktiv:'🟢 läuft',fertig:'✔ beendet'}[t.status];
+    return `<tr><td><b>${esc(t.name)}</b><br><span style="color:var(--mute)">${t.von?dstr(t.von):''}${t.bis?' – '+dstr(t.bis):''} · ${st}</span></td><td>${s.n} Fische${s.kg?'<br>'+s.kg.toFixed(1).replace('.',',')+' kg':''}${s.km?'<br>'+s.km.toFixed(1).replace('.',',')+' km':''}</td><td style="white-space:nowrap">
+    ${t.status==='geplant'?`<button data-start="${t.id}">Starten</button>`:''}${t.status==='aktiv'?`<button data-stop="${t.id}">Beenden</button>`:''}
+    <button data-show="${t.id}" aria-label="Spur auf Karte">🗺</button><button data-pk="${t.id}" aria-label="Packliste">🎒</button><button class="del" data-tdel="${t.id}" aria-label="Tour löschen">✕</button></td></tr>`;}).join('');
+  return `<p style="margin:0 0 6px">${a?`Aktive Tour: <b>${esc(a.name)}</b>. Neue Fänge und die GPS-Spur werden ihr zugeordnet.`:'Keine Tour aktiv. Lege eine Tour beim Planen an und starte sie am ersten Angeltag.'}</p>
+  <div class="two"><div><label>Name</label><input id="tName" placeholder="z. B. Hardanger Juni 2027"></div><div><label>&nbsp;</label><button id="tAdd" class="on" style="width:100%">Tour anlegen</button></div></div>
+  <div class="two"><div><label>von</label><input id="tVon" type="date"></div><div><label>bis</label><input id="tBis" type="date"></div></div>
+  <table style="margin-top:10px">${rows||'<tr><td>Noch keine Touren.</td></tr>'}</table>
+  <p class="k" style="font-size:12px;color:var(--mute)">Fänge ohne aktive Tour werden automatisch der Tour zugeordnet, in deren Zeitraum sie fallen.</p>`;}
+function tourWire(){$('tAdd').onclick=()=>{const n=$('tName').value.trim()||'Tour '+dstr(Date.now());ST.tours.push({id:uid(),name:n,von:$('tVon').value||'',bis:$('tBis').value||'',status:'geplant',pack:{},track:[]});saveST();hub('tour');};
+  const B=$('dlgBox');
+  B.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{const t=ST.tours.find(x=>x.id===b.dataset.start);const a=activeTour();if(a){a.status='fertig';}t.status='aktiv';t.start=Date.now();if(!t.von)t.von=isoDay(Date.now());ST.active=t.id;saveST();hub('tour');});
+  B.querySelectorAll('[data-stop]').forEach(b=>b.onclick=()=>{const t=ST.tours.find(x=>x.id===b.dataset.stop);t.status='fertig';t.ende=Date.now();if(!t.bis)t.bis=isoDay(Date.now());ST.active=null;saveST();hub('tour');});
+  B.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>{const t=ST.tours.find(x=>x.id===b.dataset.show);showTourTrack(t);closeDlg();if(!t.track||t.track.length<2)alert('Für diese Tour gibt es noch keine GPS-Spur.');});
+  B.querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>{packSel=b.dataset.pk;hub('pack');});
+  B.querySelectorAll('[data-tdel]').forEach(b=>b.onclick=()=>{const t=ST.tours.find(x=>x.id===b.dataset.tdel);if(!confirm('Tour „'+t.name+'“ löschen? Die Fänge bleiben im Fangbuch.'))return;ST.tours=ST.tours.filter(x=>x!==t);if(ST.active===t.id)ST.active=null;BOOK.forEach(f=>{if(f.tour===t.id)f.tour=null;});saveBook();saveST();hub('tour');});}
+
+// ---- Packliste ----
+let packSel=null,packOnly=false;
+function gearBy(){const g={};(ST.gear||[]).forEach(x=>{(g[x.k]=g[x.k]||[]).push(x);});return g;}
+function packTab(){if(!ST.tours.length)return '<p>Lege zuerst unter „Touren“ eine Tour an. Dann kannst du hier auswählen, was mitkommt, und beim Packen abhaken.</p>';
+  const t=ST.tours.find(x=>x.id===packSel)||activeTour()||ST.tours.find(x=>x.status==='geplant')||ST.tours[0];packSel=t.id;t.pack=t.pack||{};
+  const ids=Object.keys(t.pack).filter(k=>t.pack[k]);const done=ids.filter(k=>t.pack[k]===2).length;
+  const G=gearBy();
+  return `<div class="two"><div><label>Tour</label><select id="pTour">${ST.tours.map(x=>`<option value="${x.id}"${x.id===t.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></div><div><label>&nbsp;</label><button id="pOnly" class="${packOnly?'on':''}" style="width:100%">${packOnly?'Alle Sachen zeigen':'Nur Packliste zeigen'}</button></div></div>
+  <p style="margin:8px 0"><b>${ids.length}</b> Sachen ausgewählt, <b>${done}</b> eingepackt.${ids.length?` <progress value="${done}" max="${ids.length}" style="width:100%"></progress>`:''}</p>
+  <p class="k" style="font-size:12px;color:var(--mute);margin:0 0 6px">Linker Haken = kommt mit, rechter Haken = ist eingepackt.</p>
+  <div class="row" style="margin-bottom:6px"><button id="pCopy">Auswahl von anderer Tour übernehmen</button></div>
+  ${Object.entries(G).map(([k,arr])=>{const vis=arr.filter(x=>!packOnly||t.pack[x.id]);if(!vis.length)return'';return `<h3 style="margin:10px 0 4px;font:700 16px 'Barlow Semi Condensed'">${esc(k)}</h3><table>${vis.map(x=>`<tr><td style="width:34px"><input type="checkbox" data-mit="${x.id}" ${t.pack[x.id]?'checked':''} style="width:24px;min-height:24px" aria-label="mitnehmen"></td><td>${esc(x.w)}${x.m?' <span style="color:var(--mute)">('+esc(x.m)+')</span>':''}${x.s!=='vorhanden'?` <span style="color:#ffb020;font-size:12px">${esc(x.s)}</span>`:''}</td><td style="width:34px">${t.pack[x.id]?`<input type="checkbox" data-ein="${x.id}" ${t.pack[x.id]===2?'checked':''} style="width:24px;min-height:24px" aria-label="eingepackt">`:''}</td></tr>`).join('')}</table>`;}).join('')}`;}
+function packWire(){const t=ST.tours.find(x=>x.id===packSel);if(!t)return;
+  $('pTour').onchange=e=>{packSel=e.target.value;hub('pack');};$('pOnly').onclick=()=>{packOnly=!packOnly;hub('pack');};
+  $('pCopy').onclick=()=>{const others=ST.tours.filter(x=>x!==t&&x.pack&&Object.keys(x.pack).length);if(!others.length)return alert('Es gibt noch keine andere Tour mit Packliste.');
+    const n=prompt('Von welcher Tour übernehmen?\n'+others.map((x,i)=>(i+1)+') '+x.name).join('\n'),'1');const o=others[(+n||0)-1];if(!o)return;Object.keys(o.pack).forEach(k=>{if(o.pack[k])t.pack[k]=1;});saveST();hub('pack');};
+  const B=$('dlgBox'),sc=()=>$('dlgBox').scrollTop;
+  B.querySelectorAll('[data-mit]').forEach(c=>c.onchange=()=>{const s=sc();if(c.checked)t.pack[c.dataset.mit]=1;else delete t.pack[c.dataset.mit];saveST();hub('pack');$('dlgBox').scrollTop=s;});
+  B.querySelectorAll('[data-ein]').forEach(c=>c.onchange=()=>{const s=sc();t.pack[c.dataset.ein]=c.checked?2:1;saveST();hub('pack');$('dlgBox').scrollTop=s;});}
+
+// ---- Ausrüstung ----
+let gearEdit=null;
+function gearTab(){const G=gearBy();const kats=Object.keys(G);
+  return `<p style="margin:0 0 6px">${(ST.gear||[]).length} Sachen. Übernommen aus deiner Excel „Meine Sachen“ (Stand 31.12.) plus allgemeine Reise-Sachen. Tippe auf einen Eintrag zum Bearbeiten.</p>
+  <details ${gearEdit?'open':''}><summary style="cursor:pointer;font-weight:600">${gearEdit?'Eintrag bearbeiten':'+ Neuer Eintrag'}</summary>
+  <label>Kategorie</label><input id="gK" list="gKL" value="${esc(gearEdit?gearEdit.k:'')}"><datalist id="gKL">${kats.map(k=>`<option value="${esc(k)}">`).join('')}</datalist>
+  <label>Was</label><input id="gW" value="${esc(gearEdit?gearEdit.w:'')}">
+  <div class="two"><div><label>Menge</label><input id="gM" value="${esc(gearEdit?gearEdit.m:'1')}"></div><div><label>Status</label><select id="gS">${['vorhanden','bestellt','kaufen','prüfen','kaputt'].map(s=>`<option${gearEdit&&gearEdit.s===s?' selected':''}>${s}</option>`).join('')}</select></div></div>
+  <label>Details</label><input id="gD" value="${esc(gearEdit?gearEdit.d:'')}">
+  <div class="row"><button id="gSave" class="on">${gearEdit?'Änderung speichern':'Hinzufügen'}</button>${gearEdit?'<button id="gDel" class="del">Löschen</button><button id="gCan">Abbrechen</button>':''}</div></details>
+  ${Object.entries(G).map(([k,arr])=>`<h3 style="margin:10px 0 4px;font:700 16px 'Barlow Semi Condensed'">${esc(k)} <span style="color:var(--mute);font-weight:500">(${arr.length})</span></h3><table>${arr.map(x=>`<tr data-g="${x.id}" style="cursor:pointer"><td>${esc(x.w)}<br><span style="color:var(--mute)">${esc(x.d||'')}</span></td><td style="white-space:nowrap">${esc(x.m||'')}</td><td style="font-size:12px;color:${x.s==='vorhanden'?'var(--mute)':'#ffb020'}">${esc(x.s)}</td></tr>`).join('')}</table>`).join('')}`;}
+function gearWire(){$('gSave').onclick=()=>{const w=$('gW').value.trim();if(!w)return alert('Bitte eintragen, was es ist.');const o={k:$('gK').value.trim()||'Sonstiges',w,m:$('gM').value.trim(),s:$('gS').value,d:$('gD').value.trim()};
+    if(gearEdit)Object.assign(ST.gear.find(x=>x.id===gearEdit.id),o);else ST.gear.push({id:'u'+uid(),...o});gearEdit=null;saveST();hub('gear');};
+  if($('gDel'))$('gDel').onclick=()=>{if(!confirm('„'+gearEdit.w+'“ aus der Ausrüstung löschen?'))return;ST.gear=ST.gear.filter(x=>x.id!==gearEdit.id);ST.tours.forEach(t=>{if(t.pack)delete t.pack[gearEdit.id];});gearEdit=null;saveST();hub('gear');};
+  if($('gCan'))$('gCan').onclick=()=>{gearEdit=null;hub('gear');};
+  $('dlgBox').querySelectorAll('[data-g]').forEach(r=>r.onclick=()=>{gearEdit={...ST.gear.find(x=>x.id===r.dataset.g)};hub('gear');$('dlgBox').scrollTop=0;});}
+
+// ---- Wetter (met.no) ----
+let WX=null;try{WX=JSON.parse(localStorage.getItem('fk_wx')||'null');}catch(_){}
+const SYM={clearsky:'☀️',fair:'🌤',partlycloudy:'⛅',cloudy:'☁️',fog:'🌫',rain:'🌧',lightrain:'🌦',heavyrain:'🌧',rainshowers:'🌦',lightrainshowers:'🌦',heavyrainshowers:'🌧',sleet:'🌨',snow:'❄️',thunder:'⛈'};
+const sym=s=>{if(!s)return'';const b=s.replace(/_(day|night|polartwilight)$/,'');return SYM[b]||(b.includes('thunder')?'⛈':b.includes('snow')?'❄️':b.includes('sleet')?'🌨':b.includes('rain')?'🌧':'☁️');};
+const arrow=d=>'<span style="display:inline-block;transform:rotate('+(d+180)+'deg)">↑</span>';
+const windCol=(w,g)=>(w>=11||g>=15)?'#ff5252':(w>=8||g>=12)?'#ffb020':'inherit';
+function wxLoad(){let la=60.0665,lo=5.93;if(lastFix&&lastFix.inside){la=lastFix.la;lo=lastFix.lo;}
+  return fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${la.toFixed(3)}&lon=${lo.toFixed(3)}`).then(r=>{if(!r.ok)throw r.status;return r.json();})
+   .then(j=>{WX={t:Date.now(),ts:j.properties.timeseries.map(x=>[Date.parse(x.time),x.data.instant.details.air_temperature,x.data.instant.details.wind_speed,x.data.instant.details.wind_speed_of_gust,x.data.instant.details.wind_from_direction,(x.data.next_1_hours||x.data.next_6_hours||{}).details?.precipitation_amount,((x.data.next_1_hours||x.data.next_6_hours||{}).summary||{}).symbol_code])};try{localStorage.setItem('fk_wx',JSON.stringify(WX));}catch(_){}});}
+function wxTab(){if(!WX)return `<p>${navigator.onLine?'Wetter wird geladen …':'Kein Internet und noch keine gespeicherte Vorhersage.'}</p>`;
+  const now=Date.now(),ts=WX.ts.filter(x=>x[0]>now-3600e3);const near=ts.filter(x=>x[0]<now+48*3600e3&&new Date(x[0]).getHours()%3===0);
+  const days={};ts.forEach(x=>{const k=isoDay(x[0]);(days[k]=days[k]||[]).push(x);});
+  const warn=ts.filter(x=>x[0]<now+72*3600e3).find(x=>x[2]>=8||(x[3]||0)>=12);
+  return `${warn?`<p style="background:#5a3a00;border-radius:8px;padding:6px 8px;margin:0 0 8px">⚠ Ab ${WD[new Date(warn[0]).getDay()]} ${hm(warn[0]/1000)} Wind ${Math.round(warn[2])} m/s${warn[3]?' (Böen '+Math.round(warn[3])+')':''}. Mit dem 5-m-Boot im offenen Fjord dann vorsichtig sein.</p>`:''}
+  <table><tr><th>Zeit</th><th></th><th>°C</th><th>Wind m/s</th><th>Regen</th></tr>${near.map(x=>`<tr><td>${WD[new Date(x[0]).getDay()]} ${hm(x[0]/1000)}</td><td>${sym(x[6])}</td><td>${Math.round(x[1])}</td><td style="color:${windCol(x[2],x[3]||0)}">${arrow(x[4])} ${Math.round(x[2])}${x[3]?' ('+Math.round(x[3])+')':''}</td><td>${x[5]?String(x[5]).replace('.',',')+' mm':''}</td></tr>`).join('')}</table>
+  <h3 style="margin:10px 0 4px;font:700 16px 'Barlow Semi Condensed'">Nächste Tage</h3>
+  <table>${Object.entries(days).slice(0,9).map(([k,a])=>{const tmin=Math.min(...a.map(x=>x[1])),tmax=Math.max(...a.map(x=>x[1])),wmax=Math.max(...a.map(x=>x[2])),rain=a.reduce((s,x)=>s+(x[5]||0),0),mid=a.find(x=>new Date(x[0]).getHours()>=12)||a[0];const d=new Date(k+'T12:00');
+    return `<tr><td>${WD[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}.</td><td>${sym(mid[6])}</td><td>${Math.round(tmin)}–${Math.round(tmax)} °C</td><td style="color:${windCol(wmax,0)}">bis ${Math.round(wmax)} m/s</td><td>${rain>0.2?rain.toFixed(0)+' mm':''}</td></tr>`;}).join('')}</table>
+  <p class="k" style="font-size:12px;color:var(--mute)">met.no Vorhersage für ${lastFix&&lastFix.inside?'deine GPS-Position':'Gjermundshamn'}, Stand ${dstr(WX.t)} ${hm(WX.t/1000)}. Wind in m/s (Böen in Klammern), Pfeil zeigt die Zugrichtung. Faustregel fürs kleine Boot: ab 8 m/s wird es im offenen Fjord unangenehm (gelb), ab 11 m/s besser drinbleiben (rot).</p>`;}
+function wxWire(){if(navigator.onLine&&(!WX||Date.now()-WX.t>30*60e3))wxLoad().then(()=>{if(curTab==='wx'&&$('dlg').style.display!=='none')hub('wx');}).catch(()=>{});}
+
+// ---- Sonne & Mond (offline, nach SunCalc von V. Agafonkin) ----
+const rad=Math.PI/180,dayMs=864e5,J1970=2440588,J2000=2451545,eobl=rad*23.4397;
+const toDays=d=>d/dayMs-0.5+J1970-J2000,fromJ=j=>(j+0.5-J1970)*dayMs;
+const decl=(l,b)=>Math.asin(Math.sin(b)*Math.cos(eobl)+Math.cos(b)*Math.sin(eobl)*Math.sin(l));
+const sMA=d=>rad*(357.5291+0.98560028*d),eLon=M=>{const C=rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M));return M+C+rad*102.9372+Math.PI;};
+function sunTimes(date,lat,lng){const lw=rad*-lng,phi=rad*lat,d=toDays(date.getTime()),n=Math.round(d-0.0009-lw/(2*Math.PI)),ds=0.0009+lw/(2*Math.PI)+n,M=sMA(ds),L=eLon(M),dec=decl(L,0),Jn=J2000+ds+0.0053*Math.sin(M)-0.0069*Math.sin(2*L);
+  const tm=h=>{const w=Math.acos((Math.sin(h*rad)-Math.sin(phi)*Math.sin(dec))/(Math.cos(phi)*Math.cos(dec)));if(isNaN(w))return [null,null];const a=0.0009+(w+lw)/(2*Math.PI)+n,Js=J2000+a+0.0053*Math.sin(M)-0.0069*Math.sin(2*L);return [fromJ(Js),fromJ(Jn-(Js-Jn))];};
+  const [set,rise]=tm(-0.833),[dusk,dawn]=tm(-6);return {rise,set,dawn,dusk,noon:fromJ(Jn)};}
+function moonIll(date){const d=toDays(date.getTime());const M=sMA(d),L=eLon(M);const sra=Math.atan2(Math.sin(L)*Math.cos(eobl),Math.cos(L)),sdec=decl(L,0);
+  const Lm=rad*(218.316+13.176396*d),Mm=rad*(134.963+13.064993*d),F=rad*(93.272+13.229350*d),l=Lm+rad*6.289*Math.sin(Mm),b=rad*5.128*Math.sin(F);
+  const mra=Math.atan2(Math.sin(l)*Math.cos(eobl)-Math.tan(b)*Math.sin(eobl),Math.cos(l)),mdec=decl(l,b),dist=385001-20905*Math.cos(Mm),sdist=149598000;
+  const phi=Math.acos(Math.sin(sdec)*Math.sin(mdec)+Math.cos(sdec)*Math.cos(mdec)*Math.cos(sra-mra)),inc=Math.atan2(sdist*Math.sin(phi),dist-sdist*Math.cos(phi)),ang=Math.atan2(Math.cos(sdec)*Math.sin(sra-mra),Math.sin(sdec)*Math.cos(mdec)-Math.cos(sdec)*Math.sin(mdec)*Math.cos(sra-mra));
+  return {f:(1+Math.cos(inc))/2,p:0.5+0.5*inc*(ang<0?-1:1)/Math.PI};}
+function moonTxt(p,f){const i=Math.round(f*100);const n=p<.03||p>.97?['🌑','Neumond']:p<.22?['🌒','zunehmende Sichel']:p<.28?['🌓','erstes Viertel']:p<.47?['🌔','zunehmend']:p<.53?['🌕','Vollmond']:p<.72?['🌖','abnehmend']:p<.78?['🌗','letztes Viertel']:['🌘','abnehmende Sichel'];return n[0]+' '+n[1]+' ('+i+' %)';}
+let sunDay=null;
+function sunLine(date){const s=sunTimes(date,60.0665,5.93),m=moonIll(new Date(date.getTime()));const h=t=>t?hm(t/1000):'–';
+  return `☀ Aufgang <b>${h(s.rise)}</b> · Untergang <b>${h(s.set)}</b> · ${s.dawn?'Dämmerung '+h(s.dusk)+'–'+h(s.dawn):'nachts nicht richtig dunkel'}<br>${moonTxt(m.p,m.f)}`;}
+function sunTab(){if(!sunDay)sunDay=startOfDay(new Date());const rows=[];for(let i=0;i<7;i++){const d=new Date(sunDay.getTime()+i*dayMs+12*3600e3);const s=sunTimes(d,60.0665,5.93),m=moonIll(d);rows.push(`<tr><td>${WD[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}.</td><td>${s.rise?hm(s.rise/1000):'–'}</td><td>${s.set?hm(s.set/1000):'–'}</td><td>${s.dawn?hm(s.dusk/1000)+'–'+hm(s.dawn/1000):'hell'}</td><td>${moonTxt(m.p,m.f)}</td></tr>`);}
+  return `<div class="nav" style="display:flex;gap:6px;align-items:center"><button id="sPrev">◀ Woche</button><span style="flex:1;text-align:center">ab ${dstr(sunDay)}</span><button id="sNext">Woche ▶</button><button id="sJun">Juni-Tour</button></div>
+  <table style="margin-top:6px"><tr><th>Tag</th><th>Aufgang</th><th>Untergang</th><th>Nacht*</th><th>Mond</th></tr>${rows.join('')}</table>
+  <p class="k" style="font-size:12px;color:var(--mute)">Berechnet für Gjermundshamn, funktioniert offline. Die Stunden um Sonnenauf- und -untergang sind oft die beste Beißzeit (z. B. laut Forum an der Oddaflua). Im Juni wird es hier nachts nicht richtig dunkel. *Nacht = Sonne mehr als 6° unter dem Horizont.</p>`;}
+function sunWire(){$('sPrev').onclick=()=>{sunDay=startOfDay(new Date(sunDay.getTime()-7*dayMs+7200e3));hub('sun');};$('sNext').onclick=()=>{sunDay=startOfDay(new Date(sunDay.getTime()+7*dayMs+7200e3));hub('sun');};$('sJun').onclick=()=>{sunDay=new Date(2027,5,5);hub('sun');};}
+
+// ---- Tiefenalarm ----
+let AC=null,lastAlarm=0;
+function beep(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();[0,.35,.7].forEach(o=>{const os=AC.createOscillator(),g=AC.createGain();os.frequency.value=880;os.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(.4,AC.currentTime+o);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+o+.3);os.start(AC.currentTime+o);os.stop(AC.currentTime+o+.3);});}catch(_){}
+  try{navigator.vibrate&&navigator.vibrate([300,150,300]);}catch(_){}}
+function alarmTab(){const a=ST.alarm;return `<p style="margin:0 0 6px">Piept und vibriert, wenn die Wassertiefe unter dem Boot (laut Karte, bei laufendem GPS) außerhalb deines Bereichs liegt. Praktisch beim Driften an einer Kante.</p>
+  <div class="two"><div><label>Alarm wenn flacher als (m)</label><input id="aF" type="number" inputmode="numeric" value="${a.flach??''}" placeholder="z. B. 40"></div><div><label>Alarm wenn tiefer als (m)</label><input id="aT" type="number" inputmode="numeric" value="${a.tief??''}" placeholder="z. B. 90"></div></div>
+  <div class="row"><button id="aOn" class="${a.on?'on':''}">${a.on?'Alarm ist AN – ausschalten':'Alarm einschalten'}</button><button id="aTest">Ton testen</button></div>
+  <p class="k" style="font-size:12px;color:var(--mute)">Die Kartentiefe stammt aus einem 50-m-Raster. Das Echolot am Boot ist genauer, der Alarm ist eine Hilfe, kein Ersatz. Wiederholt sich höchstens alle 20 Sekunden.</p>`;}
+function alarmWire(){const rd=()=>{const n=v=>v===''?null:+v;ST.alarm.flach=n($('aF').value);ST.alarm.tief=n($('aT').value);};
+  $('aOn').onclick=()=>{rd();ST.alarm.on=!ST.alarm.on;saveST();beep();hub('alarm');};$('aTest').onclick=beep;$('aF').onchange=$('aT').onchange=()=>{rd();saveST();};}
+function checkAlarm(f,d){const a=ST.alarm;if(!a.on||!f.inside||d>=0)return '';const t=-d;let why='';if(a.flach!=null&&t<a.flach)why='flacher als '+a.flach+' m';if(a.tief!=null&&t>a.tief)why='tiefer als '+a.tief+' m';
+  if(why&&Date.now()-lastAlarm>20000){lastAlarm=Date.now();beep();}return why?`<br><b style="color:#ff5252">🔔 Tiefenalarm: ${why}</b>`:`<br><span style="color:var(--mute)">🔔 Alarm an (${a.flach!=null?'flacher '+a.flach+' m':''}${a.flach!=null&&a.tief!=null?' / ':''}${a.tief!=null?'tiefer '+a.tief+' m':''})</span>`;}
+
+// ---- Drift ----
+let fixes=[],driftLine=null;
+function hookFix(f){fixes.push({t:f.t,c:f.c,r:f.r,la:f.la,lo:f.lo});fixes=fixes.filter(x=>f.t-x.t<=180e3);
+  const a=activeTour();if(a){a.track=a.track||[];const l=a.track[a.track.length-1];if(!l||Math.hypot((f.la-l[1])*111200,(f.lo-l[2])*55600)>25){a.track.push([f.t,+f.la.toFixed(6),+f.lo.toFixed(6)]);if(a.track.length>20000)a.track.shift();if(a.track.length%10===0)saveST();}}}
+function drift(){if(fixes.length<3)return null;const a=fixes[0],b=fixes[fixes.length-1],dt=(b.t-a.t)/1000;if(dt<60)return null;const dx=(b.c-a.c)*50,dy=-(b.r-a.r)*50;const v=Math.hypot(dx,dy)/dt;return {kn:v*1.944,dir:(Math.atan2(dx,dy)*180/Math.PI+360)%360,vc:(b.c-a.c)/dt,vr:(b.r-a.r)/dt};}
+function extraGps(f,d){let s='';const dr=drift();
+  if(dr){s+=`<br>Drift: <b>${dr.kn.toFixed(1).replace('.',',')} kn</b> nach ${DIRS[Math.round(dr.dir/45)%8]} (${Math.round(dr.dir)}°)${dr.kn<3?' · in 5 min ca. '+Math.round(dr.kn/1.944*300)+' m weiter':''}`;
+    if(!driftLine){driftLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({color:0xffffff,dashSize:40,gapSize:30}));scene.add(driftLine);}
+    if(dr.kn<3){driftLine.geometry.setFromPoints([new THREE.Vector3(f.c*CELL,12,f.r*CELL),new THREE.Vector3((f.c+dr.vc*300)*CELL,12,(f.r+dr.vr*300)*CELL)]);driftLine.computeLineDistances();driftLine.visible=true;}else driftLine.visible=false;}
+  else if(driftLine)driftLine.visible=false;
+  s+=checkAlarm(f,d);const a=activeTour();if(a)s+=`<br><span style="color:var(--mute)">Tour: ${esc(a.name)} · ${trackKm(a.track||[]).toFixed(1).replace('.',',')} km</span>`;return s;}
+
+// ---- Fang-Heatmap ----
+let heatGrp=null,heatTex=null;
+function heatTexture(){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),gr=g.createRadialGradient(64,64,0,64,64,64);gr.addColorStop(0,'rgba(255,80,40,0.55)');gr.addColorStop(.5,'rgba(255,180,40,0.25)');gr.addColorStop(1,'rgba(255,200,40,0)');g.fillStyle=gr;g.fillRect(0,0,128,128);return new THREE.CanvasTexture(c);}
+function drawHeat(){if(heatGrp){scene.remove(heatGrp);heatGrp=null;}if(!$('bHeat').classList.contains('on'))return;heatTex=heatTex||heatTexture();heatGrp=new THREE.Group();
+  const geo=new THREE.PlaneGeometry(900,900);geo.rotateX(-Math.PI/2);const mat=new THREE.MeshBasicMaterial({map:heatTex,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending});
+  BOOK.forEach(b=>{if(b.c==null)return;const m=new THREE.Mesh(geo,mat);m.position.set(b.c*CELL,10,b.r*CELL);m.renderOrder=4;heatGrp.add(m);});scene.add(heatGrp);
+  if(!BOOK.some(b=>b.c!=null))alert('Noch keine Fänge mit Ort im Fangbuch.');}
+
+// ---- Regeln ----
+function rulesTab(){return `<h3 style="margin:0 0 4px;font:700 17px 'Barlow Semi Condensed'">Mindestmaße (südlich 62° N)</h3>
+<table><tr><th>Fisch</th><th>Mindestmaß</th></tr>
+<tr><td>Dorsch (torsk)</td><td><b>40 cm</b></td></tr><tr><td>Schellfisch (hyse)</td><td>31 cm</td></tr><tr><td>Wittling (hvitting)</td><td>32 cm</td></tr><tr><td>Seehecht (lysing)</td><td>30 cm</td></tr><tr><td>Rotbarsch (uer)</td><td>32 cm</td></tr><tr><td>Heilbutt (kveite)</td><td><b>80 cm</b></td></tr><tr><td>Steinbutt / Glattbutt</td><td>30 cm</td></tr><tr><td>Rotzunge (lomre)</td><td>25 cm</td></tr><tr><td>Seezunge (tunge)</td><td>24 cm</td></tr><tr><td>Köhler (sei), Makrele, Lumb, Leng, Seewolf</td><td>kein Mindestmaß</td></tr><tr><td>Hummer</td><td>25 cm (Touristen dürfen keine Hummer fangen)</td></tr></table>
+<p style="font-size:13px">Gemessen von der Maulspitze bis zum Ende der Schwanzflosse. Untermaßige Fische mit nassen Händen vorsichtig zurücksetzen.</p>
+<h3 style="margin:10px 0 4px;font:700 17px 'Barlow Semi Condensed'">Für Touristen</h3>
+<ul style="margin:0;padding-left:18px;font-size:14px"><li>Nur Handangeln (Rute, Handleine). Keine Netze, Reusen oder Langleinen.</li><li><b>Ausfuhr ab 2027:</b> höchstens 10 kg Fisch/Filet pro Person, 2× im Jahr, nur mit Fang über einen registrierten Angelbetrieb (Vikaparken) und dessen Bescheinigung.</li><li>Bootsführerschein Pflicht bei mehr als 25 PS für Jahrgang 1980 und jünger.</li></ul>
+<h3 style="margin:10px 0 4px;font:700 17px 'Barlow Semi Condensed'">Speisewarnung Hardangerfjord (Mattilsynet)</h3>
+<p style="font-size:14px;margin:0">Innerhalb der Linie Flornes (Tysnes) bis Bleikneset (Husnes), also im ganzen Revier um Gjermundshamn: <b>Lumb (brosme) und Blauleng (blålange) nicht essen.</b> Leng (lange) nicht essen im inneren Hardanger (innerhalb Tørvikbygd–Jondal).</p>
+<p class="k" style="font-size:12px;color:var(--mute)">Stand: Mindestmaß-Tabelle von Fiskeridirektoratet (fiskeridir.no, Tabelle 2019) und unsere Recherche vom Nov./Dez. 2026. Vor der Reise auf fiskeridir.no prüfen, Regeln ändern sich.</p>`;}
+
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 load().catch(e=>{$('load').textContent='Fehler beim Laden: '+e.message;});
 }
