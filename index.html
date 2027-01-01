@@ -15,7 +15,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
 canvas{display:block;touch-action:none}
-#hud{position:fixed;left:12px;top:12px;max-width:min(360px,calc(100vw - 24px));background:var(--panel);border-radius:10px;padding:10px 12px;backdrop-filter:blur(6px)}
+#hud{position:fixed;z-index:10;left:12px;top:12px;max-height:calc(100vh - 24px);overflow:auto;max-width:min(360px,calc(100vw - 24px));background:var(--panel);border-radius:10px;padding:10px 12px;backdrop-filter:blur(6px)}
 h1{font:700 22px/1.1 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
 #depth{font:700 26px/1.1 "Barlow Semi Condensed",sans-serif;color:var(--acc)}
 #depth small{font:500 14px Barlow;color:var(--mute);display:block}
@@ -25,8 +25,16 @@ button.on{background:var(--acc);color:#1a1200;border-color:var(--acc)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 select{max-width:100%;flex:1 1 200px}
 #hud.min .row,#hud.min #help{display:none}
+#tide{margin-top:8px;font-size:14px;display:none}
+#tide.show{display:block}
+#tide canvas{width:100%;height:90px;background:rgba(13,51,70,.45);border-radius:8px;margin:4px 0;touch-action:auto}
+#tide .nav{display:flex;align-items:center;gap:6px}
+#tide .nav button{min-height:32px;padding:0 10px}
+#tide .nav span{flex:1;text-align:center;font-weight:600}
+#tide .k{color:var(--mute);font-size:12px}
+#cur{margin-top:4px}
 #help{font-size:13px;color:var(--mute);margin-top:6px}
-#info{position:fixed;right:12px;top:12px;width:min(340px,calc(100vw - 24px));max-height:60vh;overflow:auto;background:var(--panel);border-radius:10px;padding:10px 12px;display:none}
+#info{position:fixed;z-index:10;right:12px;top:12px;width:min(340px,calc(100vw - 24px));max-height:60vh;overflow:auto;background:var(--panel);border-radius:10px;padding:10px 12px;display:none}
 #info h2{font:700 18px/1.15 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
 #info p{margin:4px 0;font-size:14px}
 #info .x{float:right;min-height:32px;padding:0 10px}
@@ -67,7 +75,12 @@ select{max-width:100%;flex:1 1 200px}
     <button id="bGps">GPS starten</button>
     <button id="bFol">Folgen</button>
     <button id="bTrk">Spur löschen</button>
+    <button id="bTide">Gezeiten</button>
   </div>
+  <div id="tide"><div class="nav"><button id="tPrev" aria-label="Vortag">◀</button><span id="tDay"></span><button id="tNext" aria-label="Folgetag">▶</button><button id="tToday">Heute</button></div>
+    <canvas id="tCan" width="640" height="180" aria-label="Gezeitenkurve"></canvas>
+    <div id="tTxt"></div><div id="cur"></div>
+    <div class="k">Gezeiten: Kartverket, Station Rosendal (Höhe über Seekartennull). Strömung: met.no-Modell NorKyst (800 m), nur online, ca. 2–3 Tage Vorhersage, in engen Sunden ungenau.</div></div>
   <div class="row"><select id="sel" aria-label="Zu Spot fliegen"><option value="">Zu Spot fliegen …</option></select></div>
   <div id="help">Maus ziehen = umsehen · W A S D / Pfeile = fliegen · Q / E = runter / hoch · Shift = schneller · Klick auf Spot = Infos · Maus über Grund = Tiefe, Klick = Pin setzen</div>
 </div>
@@ -323,6 +336,52 @@ function loop(t){
     l.el.style.display=vis?'':'none';if(vis){l.el.style.transform=`translate(${v.x*w2+w2}px,${-v.y*h2+h2}px) translate(-50%,-100%)`;l.el.style.opacity=d>15000?.6:1;}});
   requestAnimationFrame(loop);
 }
+
+// ---------- Gezeiten & Strömung ----------
+let TIDE=null,tDay=null,curData=null,curAt=0,curPos=null;
+fetch('tides.json').then(r=>r.json()).then(j=>{TIDE=j.d;}).catch(()=>{});
+const pad=n=>String(n).padStart(2,'0');
+const hm=t=>{const d=new Date(t*1000);return pad(d.getHours())+':'+pad(d.getMinutes());};
+const WD=['So','Mo','Di','Mi','Do','Fr','Sa'];
+function tideAt(t){if(!TIDE)return null;let i=TIDE.findIndex(e=>e[0]>t);if(i<=0)return null;const a=TIDE[i-1],b=TIDE[i];const f=(t-a[0])/(b[0]-a[0]);return a[1]+(b[1]-a[1])*(1-Math.cos(Math.PI*f))/2;}
+function startOfDay(d){const x=new Date(d);x.setHours(0,0,0,0);return x;}
+function drawTide(){if(!TIDE||!$('tide').classList.contains('show'))return;
+  if(!tDay)tDay=startOfDay(new Date());const t0=tDay.getTime()/1000,t1=t0+86400,now=Date.now()/1000;
+  $('tDay').textContent=WD[tDay.getDay()]+' '+tDay.getDate()+'.'+(tDay.getMonth()+1)+'.'+tDay.getFullYear();
+  const cv=$('tCan'),g=cv.getContext('2d'),W=cv.width,H=cv.height;g.clearRect(0,0,W,H);
+  const lo=0,hi=160,Y=v=>H-14-(v-lo)/(hi-lo)*(H-28),X=t=>(t-t0)/86400*W;
+  g.strokeStyle='rgba(143,179,192,.25)';g.fillStyle='#8fb3c0';g.font='20px Barlow';g.lineWidth=1;
+  for(let h=0;h<=24;h+=6){g.beginPath();g.moveTo(X(t0+h*3600),0);g.lineTo(X(t0+h*3600),H);g.stroke();if(h<24)g.fillText(pad(h)+'h',X(t0+h*3600)+4,H-2);}
+  g.beginPath();g.lineWidth=3;g.strokeStyle='#4fc3f7';for(let i=0;i<=W;i+=4){const v=tideAt(t0+i/W*86400);if(v==null)continue;i?g.lineTo(i,Y(v)):g.moveTo(i,Y(v));}g.stroke();
+  g.fillStyle='#e6f3f7';g.font='bold 20px Barlow';
+  TIDE.filter(e=>e[0]>=t0&&e[0]<t1).forEach(e=>{const x=X(e[0]),y=Y(e[1]);g.beginPath();g.arc(x,y,5,0,7);g.fill();const s=(e[2]?'HW ':'NW ')+hm(e[0]);g.fillText(s,Math.min(Math.max(x-40,2),W-110),e[2]?y+26:y-10);});
+  if(now>=t0&&now<t1){g.strokeStyle='#ffb020';g.lineWidth=3;g.beginPath();g.moveTo(X(now),0);g.lineTo(X(now),H);g.stroke();}
+  // Text
+  let txt='';const ex=TIDE.filter(e=>e[0]>=t0&&e[0]<t1).map(e=>(e[2]?'<b>HW</b> ':'<b>NW</b> ')+hm(e[0])+' ('+(e[1]/100).toFixed(2).replace('.',',')+' m)');
+  txt=ex.join(' · ');
+  if(now>=t0-43200&&now<t1){const n=TIDE.find(e=>e[0]>now);if(n){const m=Math.round((n[0]-now)/60);txt='Jetzt <b>'+(n[2]?'steigend':'fallend')+'</b>, '+(n[2]?'Hochwasser':'Niedrigwasser')+' in '+(m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min')+' (Stromwechsel)<br>'+txt;}}
+  $('tTxt').innerHTML=txt||'Für diesen Tag keine Daten (nur 2027 gespeichert).';
+  drawCur();
+}
+const DIRS=['N','NO','O','SO','S','SW','W','NW'];
+function drawCur(){const el=$('cur');if(!curData){el.innerHTML=navigator.onLine?'Strömung wird geladen …':'Strömung: nur mit Internet verfügbar.';return;}
+  const ts=curData.properties.timeseries,now=Date.now();let i=ts.findIndex(x=>new Date(x.time).getTime()>now)-1;if(i<0)i=0;
+  const d=ts[i].data.instant.details;const kn=v=>(v*1.944).toFixed(1).replace('.',',');
+  let s='<b>Strömung jetzt:</b> '+kn(d.sea_water_speed)+' kn nach '+DIRS[Math.round(d.sea_water_to_direction/45)%8]+' · Wasser '+String(d.sea_water_temperature).replace('.',',')+' °C';
+  const nx=ts.slice(i+1,i+13).filter((x,k)=>k%3===2).map(x=>hm(new Date(x.time)/1000)+' '+kn(x.data.instant.details.sea_water_speed)+' kn '+DIRS[Math.round(x.data.instant.details.sea_water_to_direction/45)%8]);
+  if(nx.length)s+='<br><span class="k">Nächste Stunden: '+nx.join(' · ')+'</span>';
+  s+='<br><span class="k">Ort: '+(curPos&&curPos.gps?'deine GPS-Position':'vor der Hütte')+', Stand '+hm(curAt/1000)+'</span>';el.innerHTML=s;}
+function loadCur(force){if(!navigator.onLine)return drawCur();
+  let la=60.0665,lo=5.93,g=false;if(lastFix&&lastFix.inside){la=lastFix.la;lo=lastFix.lo;g=true;}
+  if(!force&&curData&&Date.now()-curAt<30*60e3&&curPos&&Math.hypot(curPos.la-la,curPos.lo-lo)<0.01)return drawCur();
+  fetch('https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat='+la.toFixed(4)+'&lon='+lo.toFixed(4)).then(r=>{if(!r.ok)throw r.status;return r.json();})
+   .then(j=>{curData=j;curAt=Date.now();curPos={la,lo,gps:g};drawCur();}).catch(()=>{$('cur').innerHTML='Strömung: keine Daten für diesen Punkt (Modell deckt evtl. nicht jede Bucht ab).';});}
+$('bTide').onclick=e=>{const on=$('tide').classList.toggle('show');e.target.classList.toggle('on',on);if(on){tDay=startOfDay(new Date());drawTide();loadCur();}};
+$('tPrev').onclick=()=>{tDay=new Date(tDay.getTime()-86400e3);tDay=startOfDay(new Date(tDay.getTime()+7200e3));drawTide();};
+$('tNext').onclick=()=>{tDay=startOfDay(new Date(tDay.getTime()+86400e3+7200e3));drawTide();};
+$('tToday').onclick=()=>{tDay=startOfDay(new Date());drawTide();};
+setInterval(()=>{if($('tide').classList.contains('show')){drawTide();loadCur();}},60e3);
+addEventListener('online',()=>loadCur(true));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 load().catch(e=>{$('load').textContent='Fehler beim Laden: '+e.message;});
 }
