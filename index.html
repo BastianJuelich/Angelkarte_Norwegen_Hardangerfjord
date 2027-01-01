@@ -33,6 +33,16 @@ select{max-width:100%;flex:1 1 200px}
 #tide .nav span{flex:1;text-align:center;font-weight:600}
 #tide .k{color:var(--mute);font-size:12px}
 #cur{margin-top:4px}
+.lab.catch b{background:#7CFC9A;color:#04121c}
+#dlg{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:none;place-items:center;padding:10px}
+#dlg .box{background:#0a2433;border:1px solid #1d5670;border-radius:12px;padding:14px;width:min(460px,100%);max-height:calc(100vh - 20px);overflow:auto}
+#dlg h2{font:700 20px "Barlow Semi Condensed",sans-serif;margin:0 0 8px}
+#dlg label{display:block;font-size:13px;color:var(--mute);margin-top:8px}
+#dlg input,#dlg select,#dlg textarea{width:100%;font:16px Barlow,sans-serif;color:var(--ink);background:#0d3346;border:1px solid #1d5670;border-radius:8px;min-height:42px;padding:6px 10px}
+#dlg .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#dlg .auto{font-size:13px;color:var(--mute);background:rgba(13,51,70,.5);border-radius:8px;padding:6px 8px;margin-top:8px}
+#dlg table{width:100%;border-collapse:collapse;font-size:13px}#dlg td,#dlg th{padding:4px;border-bottom:1px solid #1d5670;text-align:left;vertical-align:top}
+#dlg .del{min-height:28px;padding:0 8px;background:#5a1d1d;border-color:#8a2d2d}
 #help{font-size:13px;color:var(--mute);margin-top:6px}
 #info{position:fixed;z-index:10;right:12px;top:12px;width:min(340px,calc(100vw - 24px));max-height:60vh;overflow:auto;background:var(--panel);border-radius:10px;padding:10px 12px;display:none}
 #info h2{font:700 18px/1.15 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
@@ -77,6 +87,8 @@ select{max-width:100%;flex:1 1 200px}
     <button id="bTrk">Spur löschen</button>
     <button id="bTide">Gezeiten</button>
     <button id="bFlow">Strompfeile</button>
+    <button id="bCatch" style="background:#1f6b3a;border-color:#2f9a55">+ Fang</button>
+    <button id="bBook">Fangbuch</button>
   </div>
   <div id="tide"><div class="nav"><button id="tPrev" aria-label="Vortag">◀</button><span id="tDay"></span><button id="tNext" aria-label="Folgetag">▶</button><button id="tToday">Heute</button></div>
     <canvas id="tCan" width="640" height="180" aria-label="Gezeitenkurve"></canvas>
@@ -92,6 +104,7 @@ select{max-width:100%;flex:1 1 200px}
   <div class="row"><select id="sel" aria-label="Zu Spot fliegen"><option value="">Zu Spot fliegen …</option></select></div>
   <div id="help">Maus ziehen = umsehen · W A S D / Pfeile = fliegen · Q / E = runter / hoch · Shift = schneller · Klick auf Spot = Infos · Maus über Grund = Tiefe, Klick = Pin setzen</div>
 </div>
+<div id="dlg" role="dialog" aria-modal="true"><div class="box" id="dlgBox"></div></div>
 <div id="info"><button class="x" id="ix">×</button><div id="ic"></div></div>
 <div id="labs"></div>
 <div id="tip"></div>
@@ -156,7 +169,7 @@ function init(){
   mesh=new THREE.Mesh(g,mat);scene.add(mesh);
   water=new THREE.Mesh(new THREE.PlaneGeometry(W*CELL,H*CELL),new THREE.MeshBasicMaterial({color:0x1d7fa8,transparent:true,opacity:.32,side:THREE.DoubleSide,depthWrite:false}));
   water.rotation.x=-Math.PI/2;water.position.set(W*CELL/2,0,H*CELL/2);scene.add(water);
-  buildSpots();buildExtras();gpsInit();resize();addEventListener('resize',resize);goHome(true);requestAnimationFrame(loop);
+  buildSpots();buildExtras();gpsInit();setTimeout(drawCatches,0);resize();addEventListener('resize',resize);goHome(true);requestAnimationFrame(loop);
 }
 function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
 
@@ -303,7 +316,7 @@ let vz=0;const hold=(id,v)=>{const b=$(id);b.addEventListener('pointerdown',()=>
 hold('tUp',1);hold('tDn',-1);
 
 $('bWater').onclick=e=>{water.visible=!water.visible;e.target.classList.toggle('on',water.visible);};
-$('bLab').onclick=e=>{const on=e.target.classList.toggle('on');labs.forEach(l=>{if(l.pin||l.farm)return;l.el.style.display=on?'':'none';l.line.visible=on;});};
+$('bLab').onclick=e=>{const on=e.target.classList.toggle('on');labs.forEach(l=>{if(l.pin||l.farm||l.catch)return;l.el.style.display=on?'':'none';l.line.visible=on;});};
 const exs=[1,2,3,5];$('bEx').onclick=e=>{EX=exs[(exs.indexOf(EX)+1)%exs.length];mat.uniforms.ex.value=EX;e.target.textContent='Überhöhung '+EX+'×';setLineEx();setCabEx();};
 $('bChart').onclick=e=>{const on=e.target.classList.toggle('on');if(on&&!chartTex.image){e.target.textContent='Seekarte lädt …';new THREE.TextureLoader().load('seekarte.jpg',t=>{t.anisotropy=renderer.capabilities.getMaxAnisotropy();t.minFilter=THREE.LinearMipmapLinearFilter;mat.uniforms.chart.value=t;chartTex=t;e.target.textContent='Seekarte';mat.uniforms.showChart.value=1;});return;}mat.uniforms.showChart.value=on?1:0;};
 $('bSed').onclick=e=>{mat.uniforms.showSed.value=e.target.classList.toggle('on')?1:0;};
@@ -338,7 +351,7 @@ function loop(t){
   renderer.render(scene,cam);
   const w2=innerWidth/2,h2=innerHeight/2;
   if(hov&&!(drag&&drag.moved)){const h=pick(hov.x,hov.y);if(h){tip.innerHTML=tipText(h);tip.style.display='block';tip.style.transform=`translate(${Math.min(hov.x+16,innerWidth-230)}px,${hov.y+16}px)`;}else tip.style.display='none';}
-  labs.forEach(l=>{if(l.hidden)return;if(!l.pin&&!l.farm&&!$('bLab').classList.contains('on'))return;
+  labs.forEach(l=>{if(l.hidden)return;if(!l.pin&&!l.farm&&!l.catch&&!$('bLab').classList.contains('on'))return;
     v.set(l.x,l.pin?l.bot*EX:l.farm?30:Math.max(0,l.bot)*EX+60,l.zz);const d=v.distanceTo(p);v.project(cam);
     const vis=v.z<1&&d<(l.farm?12000:30000)&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.1;
     l.el.style.display=vis?'':'none';if(vis){l.el.style.transform=`translate(${v.x*w2+w2}px,${-v.y*h2+h2}px) translate(-50%,-100%)`;l.el.style.opacity=d>15000?.6:1;}});
@@ -418,6 +431,54 @@ function setFlow(){if(!flowHours.length)return;const t=flowHours[+$('fS').value]
 $('fS').oninput=setFlow;
 $('fHere').onclick=()=>loadFlow();
 $('bFlow').onclick=e=>{flowOn=!flowOn;e.target.classList.toggle('on',flowOn);$('flow').style.display=flowOn?'block':'none';if(flowGrp)flowGrp.visible=flowOn;if(flowOn&&!flowPts.length)loadFlow();};
+
+// ---------- Fangbuch ----------
+const ARTEN=['Köhler (Seelachs)','Dorsch','Pollack','Makrele','Leng','Lumb','Blauleng','Seehecht','Wittling','Lange','Rotbarsch','Scholle/Plattfisch','Heilbutt','Seeteufel','Knurrhahn','Hering','Hornhecht','Sonstiges'];
+let BOOK=[];try{BOOK=JSON.parse(localStorage.getItem('fangbuch')||'[]');}catch(_){BOOK=[];}
+const saveBook=()=>localStorage.setItem('fangbuch',JSON.stringify(BOOK));
+let catchLabs=[];
+function drawCatches(){catchLabs.forEach(L=>{L.el.remove();labs.splice(labs.indexOf(L),1);});catchLabs=[];
+  BOOK.forEach(f=>{if(f.c==null)return;const el=document.createElement('div');el.className='lab catch';el.innerHTML=`<b>🐟</b><span>${esc(f.art.split(' ')[0])}${f.cm?' '+f.cm+' cm':''}</span>`;
+    el.onclick=()=>{$('ic').innerHTML=`<h2>${esc(f.art)}</h2><p>${esc(fdate(f.t))}${f.who?' · '+esc(f.who):''}</p>`+(f.cm?`<p><b>Länge:</b> ${f.cm} cm</p>`:'')+(f.kg?`<p><b>Gewicht:</b> ${String(f.kg).replace('.',',')} kg</p>`:'')+(f.koeder?`<p><b>Köder:</b> ${esc(f.koeder)}</p>`:'')+`<p><b>Wassertiefe:</b> ${f.tiefe!=null?f.tiefe+' m':'–'}${f.fangtiefe?' · gefangen in '+f.fangtiefe+' m':''}</p><p><b>Tide:</b> ${esc(f.tide||'–')}${f.strom?'<br><b>Strömung:</b> '+esc(f.strom):''}</p><p>${dm(f.lat,'N')} ${dm(f.lon,'E')}</p>`+(f.note?`<p>${esc(f.note)}</p>`:'')+`<p>${f.rel?'Zurückgesetzt':'Mitgenommen'}</p>`;$('info').style.display='block';};
+    $('labs').append(el);const L={s:{},el,line:null,x:f.c*CELL,zz:f.r*CELL,bot:f.tiefe!=null?-f.tiefe:0,catch:1};labs.push(L);catchLabs.push(L);});}
+function fdate(t){const d=new Date(t);return WD[d.getDay()]+' '+d.getDate()+'.'+(d.getMonth()+1)+'.'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
+function tideTxt(t){if(!TIDE)return'';const s=t/1000,n=TIDE.find(e=>e[0]>s);if(!n)return'';const m=Math.round((n[0]-s)/60);return (n[2]?'steigend':'fallend')+', '+(n[2]?'HW':'NW')+' in '+(m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min');}
+function curTxt(){if(!curData)return'';const ts=curData.properties.timeseries,now=Date.now();let i=ts.findIndex(x=>new Date(x.time).getTime()>now)-1;if(i<0)i=0;const d=ts[i].data.instant.details;return (d.sea_water_speed*1.944).toFixed(1).replace('.',',')+' kn nach '+DIRS[Math.round(d.sea_water_to_direction/45)%8]+', Wasser '+String(d.sea_water_temperature).replace('.',',')+' °C';}
+function whereNow(){if(lastFix&&lastFix.inside)return {c:lastFix.c,r:lastFix.r,la:lastFix.la,lo:lastFix.lo,src:'GPS (±'+Math.round(lastFix.acc)+' m)'};
+  const pin=[...labs].reverse().find(l=>l.pin);if(pin){const c=pin.x/CELL,r=pin.zz/CELL,ll=utmInv(299025+c*50,6685975-r*50);return {c,r,la:ll[0],lo:ll[1],src:'letzter Pin'};}
+  const h=pick(innerWidth/2,innerHeight/2);if(h)return {c:h.c,r:h.r,la:h.lat,lo:h.lon,src:'Bildmitte'};return {c:null,r:null,la:null,lo:null,src:'unbekannt'};}
+function openDlg(html){$('dlgBox').innerHTML=html;$('dlg').style.display='grid';}
+function closeDlg(){$('dlg').style.display='none';}
+$('dlg').onclick=e=>{if(e.target.id==='dlg')closeDlg();};
+function catchForm(){const w=whereNow(),t=Date.now(),d=w.c!=null?zAt(w.c,w.r):null,tiefe=d!=null&&d<0?Math.round(-d):null;
+  const koeder=[...new Set(BOOK.map(b=>b.koeder).filter(Boolean))],who=[...new Set(['Bastian','Andi',...BOOK.map(b=>b.who).filter(Boolean)])];const last=BOOK.at(-1)||{};
+  openDlg(`<h2>Neuer Fang</h2>
+  <label>Fischart</label><select id="fArt">${ARTEN.map(a=>`<option${a===last.art?' selected':''}>${a}</option>`).join('')}</select>
+  <div class="two"><div><label>Länge (cm)</label><input id="fCm" type="number" inputmode="numeric" min="0"></div><div><label>Gewicht (kg)</label><input id="fKg" type="text" inputmode="decimal" placeholder="z. B. 3,4"></div></div>
+  <label>Köder</label><input id="fKoe" list="koeL" value="${esc(last.koeder||'')}" placeholder="z. B. Pilker 250 g rot, Gummi 15 cm"><datalist id="koeL">${koeder.map(k=>`<option value="${esc(k)}">`).join('')}</datalist>
+  <div class="two"><div><label>Fangtiefe (m, optional)</label><input id="fFt" type="number" inputmode="numeric" min="0"></div><div><label>Angler</label><input id="fWho" list="whoL" value="${esc(last.who||'Bastian')}"><datalist id="whoL">${who.map(k=>`<option value="${esc(k)}">`).join('')}</datalist></div></div>
+  <label>Notiz</label><input id="fNote" placeholder="z. B. Schwarm auf dem Echolot, Kante 60→90 m">
+  <label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px"><input id="fRel" type="checkbox" style="width:22px;min-height:22px"> zurückgesetzt</label>
+  <div class="auto">Automatisch: ${fdate(t)} · Ort: ${esc(w.src)}${w.la!=null?' ('+dm(w.la,'N')+' '+dm(w.lo,'E')+')':''}<br>Wassertiefe laut Karte: ${tiefe!=null?tiefe+' m':'–'} · Tide: ${esc(tideTxt(t)||'–')}${curData?'<br>Strömung: '+esc(curTxt()):''}</div>
+  <div class="row"><button id="fSave" class="on">Speichern</button><button id="fCancel">Abbrechen</button></div>`);
+  $('fCancel').onclick=closeDlg;
+  $('fSave').onclick=()=>{const num=v=>v===''?null:+String(v).replace(',','.');
+    BOOK.push({t,art:$('fArt').value,cm:num($('fCm').value),kg:num($('fKg').value),koeder:$('fKoe').value.trim(),fangtiefe:num($('fFt').value),who:$('fWho').value.trim(),note:$('fNote').value.trim(),rel:$('fRel').checked,c:w.c,r:w.r,lat:w.la,lon:w.lo,src:w.src,tiefe,tide:tideTxt(t),strom:curData?curTxt():''});
+    saveBook();drawCatches();closeDlg();};}
+function bookView(){const mit=BOOK.filter(b=>!b.rel);const by={};BOOK.forEach(b=>{by[b.art]=by[b.art]||{n:0,kg:0,max:0};by[b.art].n++;by[b.art].kg+=b.kg||0;by[b.art].max=Math.max(by[b.art].max,b.cm||0);});
+  const kgMit=mit.reduce((a,b)=>a+(b.kg||0),0);
+  openDlg(`<h2>Fangbuch (${BOOK.length} ${BOOK.length===1?'Fisch':'Fische'})</h2>
+  <p style="font-size:14px;margin:4px 0">Mitgenommen: ${mit.length} ${mit.length===1?'Fisch':'Fische'}, ${kgMit.toFixed(1).replace('.',',')} kg (ganzer Fisch; die 10-kg-Exportgrenze pro Person gilt für Filet).</p>
+  <table><tr><th>Art</th><th>Anzahl</th><th>kg</th><th>größter</th></tr>${Object.entries(by).sort((a,b)=>b[1].n-a[1].n).map(([a,v])=>`<tr><td>${esc(a)}</td><td>${v.n}</td><td>${v.kg?v.kg.toFixed(1).replace('.',','):''}</td><td>${v.max?v.max+' cm':''}</td></tr>`).join('')}</table>
+  <h2 style="margin-top:12px;font-size:17px">Alle Fänge</h2>
+  <table>${BOOK.map((b,i)=>({b,i})).reverse().map(({b,i})=>`<tr><td>${esc(fdate(b.t))}<br><span style="color:var(--mute)">${esc(b.who||'')}</span></td><td><b>${esc(b.art)}</b>${b.cm?' '+b.cm+' cm':''}${b.kg?' · '+String(b.kg).replace('.',',')+' kg':''}${b.rel?' · zurück':''}<br><span style="color:var(--mute)">${esc(b.koeder||'')}${b.tiefe!=null?' · '+b.tiefe+' m':''}${b.tide?' · '+esc(b.tide):''}</span></td><td><button class="del" data-i="${i}" aria-label="Eintrag löschen">✕</button></td></tr>`).join('')||'<tr><td>Noch keine Fänge. Petri Heil!</td></tr>'}</table>
+  <div class="row"><button id="bCsv">Als Excel-Datei (CSV) speichern</button><button id="bClose">Schließen</button></div>`);
+  $('bClose').onclick=closeDlg;
+  $('dlgBox').querySelectorAll('.del').forEach(bt=>bt.onclick=()=>{const i=+bt.dataset.i;if(confirm('Diesen Fang löschen?')){BOOK.splice(i,1);saveBook();drawCatches();bookView();}});
+  $('bCsv').onclick=()=>{const H=['Datum','Angler','Art','Länge cm','Gewicht kg','Köder','Fangtiefe m','Wassertiefe m','Tide','Strömung','Breitengrad','Längengrad','Ortsquelle','zurückgesetzt','Notiz'];
+    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const rows=BOOK.map(b=>[fdate(b.t),b.who,b.art,b.cm,b.kg!=null?String(b.kg).replace('.',','):'',b.koeder,b.fangtiefe,b.tiefe,b.tide,b.strom,b.lat!=null?b.lat.toFixed(5).replace('.',','):'',b.lon!=null?b.lon.toFixed(5).replace('.',','):'',b.src,b.rel?'ja':'nein',b.note].map(q).join(';'));
+    const blob=new Blob(['\ufeff'+[H.map(q).join(';'),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Fangbuch_Hardanger.csv';a.click();};}
+$('bCatch').onclick=catchForm;$('bBook').onclick=bookView;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 load().catch(e=>{$('load').textContent='Fehler beim Laden: '+e.message;});
 }
