@@ -435,7 +435,7 @@ $('bFlow').onclick=e=>{flowOn=!flowOn;e.target.classList.toggle('on',flowOn);$('
 // ---------- Fangbuch ----------
 const ARTEN=['Köhler (Seelachs)','Dorsch','Pollack','Makrele','Leng','Lumb','Blauleng','Seehecht','Wittling','Lange','Rotbarsch','Scholle/Plattfisch','Heilbutt','Seeteufel','Knurrhahn','Hering','Hornhecht','Sonstiges'];
 let BOOK=[];try{BOOK=JSON.parse(localStorage.getItem('fangbuch')||'[]');}catch(_){BOOK=[];}
-const saveBook=()=>localStorage.setItem('fangbuch',JSON.stringify(BOOK));
+const saveBook=()=>{localStorage.setItem('fangbuch',JSON.stringify(BOOK));if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});};
 let catchLabs=[];
 function drawCatches(){catchLabs.forEach(L=>{L.el.remove();labs.splice(labs.indexOf(L),1);});catchLabs=[];
   BOOK.forEach(f=>{if(f.c==null)return;const el=document.createElement('div');el.className='lab catch';el.innerHTML=`<b>🐟</b><span>${esc(f.art.split(' ')[0])}${f.cm?' '+f.cm+' cm':''}</span>`;
@@ -472,7 +472,14 @@ function bookView(){const mit=BOOK.filter(b=>!b.rel);const by={};BOOK.forEach(b=
   <table><tr><th>Art</th><th>Anzahl</th><th>kg</th><th>größter</th></tr>${Object.entries(by).sort((a,b)=>b[1].n-a[1].n).map(([a,v])=>`<tr><td>${esc(a)}</td><td>${v.n}</td><td>${v.kg?v.kg.toFixed(1).replace('.',','):''}</td><td>${v.max?v.max+' cm':''}</td></tr>`).join('')}</table>
   <h2 style="margin-top:12px;font-size:17px">Alle Fänge</h2>
   <table>${BOOK.map((b,i)=>({b,i})).reverse().map(({b,i})=>`<tr><td>${esc(fdate(b.t))}<br><span style="color:var(--mute)">${esc(b.who||'')}</span></td><td><b>${esc(b.art)}</b>${b.cm?' '+b.cm+' cm':''}${b.kg?' · '+String(b.kg).replace('.',',')+' kg':''}${b.rel?' · zurück':''}<br><span style="color:var(--mute)">${esc(b.koeder||'')}${b.tiefe!=null?' · '+b.tiefe+' m':''}${b.tide?' · '+esc(b.tide):''}</span></td><td><button class="del" data-i="${i}" aria-label="Eintrag löschen">✕</button></td></tr>`).join('')||'<tr><td>Noch keine Fänge. Petri Heil!</td></tr>'}</table>
-  <div class="row"><button id="bCsv">Als Excel-Datei (CSV) speichern</button><button id="bClose">Schließen</button></div>`);
+  <div class="row"><button id="bCsv">Als Excel-Datei (CSV) speichern</button><button id="bBak">Sicherung speichern</button><button id="bImp">Sicherung laden</button><button id="bClose">Schließen</button></div>
+  <p style="font-size:12px;color:var(--mute)">Die Fänge liegen im Speicher der App auf diesem Gerät. „Sicherung speichern“ legt eine Datei in deinen Downloads ab. Mit „Sicherung laden“ kannst du sie wiederherstellen oder die Fänge von einem anderen Tablet dazuholen (doppelte werden übersprungen).</p>
+  <input id="fImp" type="file" accept=".json,application/json" style="display:none">`);
+  $('bBak').onclick=()=>{const d=new Date();const blob=new Blob([JSON.stringify({app:'fjordkarte-fangbuch',v:1,fänge:BOOK},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Fangbuch_Sicherung_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.json';a.click();};
+  $('bImp').onclick=()=>$('fImp').click();
+  $('fImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const arr=Array.isArray(j)?j:j['fänge'];if(!Array.isArray(arr))throw 0;
+    const key=b=>b.t+'|'+b.art+'|'+(b.cm||'')+'|'+(b.who||'');const have=new Set(BOOK.map(key));let n=0;arr.forEach(b=>{if(b&&b.t&&b.art&&!have.has(key(b))){BOOK.push(b);have.add(key(b));n++;}});
+    BOOK.sort((a,b)=>a.t-b.t);saveBook();drawCatches();bookView();alert(n+' Fänge hinzugefügt.');}catch(_){alert('Die Datei ist keine Fangbuch-Sicherung.');}};
   $('bClose').onclick=closeDlg;
   $('dlgBox').querySelectorAll('.del').forEach(bt=>bt.onclick=()=>{const i=+bt.dataset.i;if(confirm('Diesen Fang löschen?')){BOOK.splice(i,1);saveBook();drawCatches();bookView();}});
   $('bCsv').onclick=()=>{const H=['Datum','Angler','Art','Länge cm','Gewicht kg','Köder','Fangtiefe m','Wassertiefe m','Tide','Strömung','Breitengrad','Längengrad','Ortsquelle','zurückgesetzt','Notiz'];
