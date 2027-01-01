@@ -76,11 +76,19 @@ select{max-width:100%;flex:1 1 200px}
     <button id="bFol">Folgen</button>
     <button id="bTrk">Spur löschen</button>
     <button id="bTide">Gezeiten</button>
+    <button id="bFlow">Strompfeile</button>
   </div>
   <div id="tide"><div class="nav"><button id="tPrev" aria-label="Vortag">◀</button><span id="tDay"></span><button id="tNext" aria-label="Folgetag">▶</button><button id="tToday">Heute</button></div>
     <canvas id="tCan" width="640" height="180" aria-label="Gezeitenkurve"></canvas>
     <div id="tTxt"></div><div id="cur"></div>
     <div class="k">Gezeiten: Kartverket, Station Rosendal (Höhe über Seekartennull). Strömung: met.no-Modell NorKyst (800 m), nur online, ca. 2–3 Tage Vorhersage, in engen Sunden ungenau.</div></div>
+  <div id="flow" style="display:none;margin-top:8px;font-size:14px">
+    <div><b>Strömung</b> <span id="fT"></span></div>
+    <input id="fS" type="range" min="0" max="0" value="0" style="width:100%" aria-label="Zeitpunkt der Strömungsvorhersage">
+    <div id="fInfo" class="k" style="color:var(--mute);font-size:12px"></div>
+    <div style="font-size:12px"><span style="color:#5b8aa0">■</span> &lt;0,1 kn <span style="color:#4fc3f7">■</span> 0,1–0,3 <span style="color:#ffd54f">■</span> 0,3–0,6 <span style="color:#ff7043">■</span> &gt;0,6 kn</div>
+    <button id="fHere" style="margin-top:6px">Hier neu laden</button>
+  </div>
   <div class="row"><select id="sel" aria-label="Zu Spot fliegen"><option value="">Zu Spot fliegen …</option></select></div>
   <div id="help">Maus ziehen = umsehen · W A S D / Pfeile = fliegen · Q / E = runter / hoch · Shift = schneller · Klick auf Spot = Infos · Maus über Grund = Tiefe, Klick = Pin setzen</div>
 </div>
@@ -382,6 +390,34 @@ $('tNext').onclick=()=>{tDay=startOfDay(new Date(tDay.getTime()+86400e3+7200e3))
 $('tToday').onclick=()=>{tDay=startOfDay(new Date());drawTide();};
 setInterval(()=>{if($('tide').classList.contains('show')){drawTide();loadCur();}},60e3);
 addEventListener('online',()=>loadCur(true));
+
+// ---------- Strompfeile ----------
+let flowPts=[],flowGrp=null,flowHours=[],flowOn=false,flowBusy=false;
+function arrowGeo(){const sh=new THREE.Shape();sh.moveTo(-.08,-.5);sh.lineTo(.08,-.5);sh.lineTo(.08,.15);sh.lineTo(.25,.15);sh.lineTo(0,.5);sh.lineTo(-.25,.15);sh.lineTo(-.08,.15);sh.closePath();const g=new THREE.ShapeGeometry(sh);g.rotateX(-Math.PI/2);return g;}
+let AG=null;
+function flowColor(kn){return kn<.1?0x5b8aa0:kn<.3?0x4fc3f7:kn<.6?0xffd54f:0xff7043;}
+async function loadFlow(){if(flowBusy)return;if(!navigator.onLine){$('fInfo').textContent='Strompfeile brauchen Internet.';return;}
+  flowBusy=true;if(!AG)AG=arrowGeo();if(flowGrp){scene.remove(flowGrp);}flowGrp=new THREE.Group();scene.add(flowGrp);flowPts=[];
+  let cc,rr;if(lastFix&&lastFix.inside){cc=lastFix.c;rr=lastFix.r;}else{const p=cam.position,dir=new THREE.Vector3();cam.getWorldDirection(dir);const k=dir.y<-.05?Math.min(p.y/-dir.y,8000):3000;cc=(p.x+dir.x*k)/CELL;rr=(p.z+dir.z*k)/CELL;}
+  const R=9000/CELL,S=1200/CELL,pts=[];
+  for(let r=rr-R;r<=rr+R;r+=S)for(let c=cc-R;c<=cc+R;c+=S){if(Math.hypot(c-cc,r-rr)>R||c<0||r<0||c>W-1||r>H-1)continue;if(zAt(c,r)>-5)continue;pts.push([c,r]);}
+  $('fInfo').textContent='Lade '+pts.length+' Punkte …';let done=0;
+  const one=async([c,r])=>{const ll=utmInv(299025+c*50,6685975-r*50);const key='fl:'+ll[0].toFixed(3)+','+ll[1].toFixed(3);
+    let j=null;try{const o=JSON.parse(localStorage.getItem(key)||'null');if(o&&Date.now()-o.t<3600e3)j=o.j;}catch(_){}
+    if(!j){try{const res=await fetch('https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat='+ll[0].toFixed(3)+'&lon='+ll[1].toFixed(3));if(res.ok){const x=await res.json();j=x.properties.timeseries.map(t=>[Date.parse(t.time),t.data.instant.details.sea_water_speed,t.data.instant.details.sea_water_to_direction]);try{localStorage.setItem(key,JSON.stringify({t:Date.now(),j}));}catch(_){}}}catch(_){}}
+    done++;if(done%5==0)$('fInfo').textContent='Lade '+done+' / '+pts.length+' …';
+    if(j&&j.length){const m=new THREE.Mesh(AG,new THREE.MeshBasicMaterial({color:0x4fc3f7,side:THREE.DoubleSide,transparent:true,opacity:.9,depthTest:false}));m.renderOrder=5;m.position.set(c*CELL,8,r*CELL);flowGrp.add(m);flowPts.push({m,j});}};
+  const q=pts.slice();await Promise.all([0,1,2,3].map(async()=>{while(q.length)await one(q.shift());}));
+  const now=Date.now();flowHours=[...new Set(flowPts.flatMap(p=>p.j.map(x=>x[0])))].sort((a,b)=>a-b).filter(t=>t>now-3600e3);
+  $('fS').max=Math.max(0,flowHours.length-1);$('fS').value=0;flowBusy=false;
+  $('fInfo').textContent=flowPts.length?flowPts.length+' Punkte, Vorhersage bis '+WD[new Date(flowHours.at(-1)).getDay()]+' '+hm(flowHours.at(-1)/1000)+'. Pfeil zeigt, wohin das Wasser fließt.':'Keine Strömungsdaten für diesen Bereich.';
+  setFlow();}
+function setFlow(){if(!flowHours.length)return;const t=flowHours[+$('fS').value];const d=new Date(t);$('fT').textContent=WD[d.getDay()]+' '+pad(d.getHours())+':00';
+  flowPts.forEach(p=>{let e=p.j.find(x=>x[0]===t);if(!e){p.m.visible=false;return;}const kn=e[1]*1.944;p.m.visible=true;const L=150+Math.min(kn,1.5)*450;p.m.scale.set(L,1,L);p.m.rotation.y=-e[2]*Math.PI/180;p.m.material.color.setHex(flowColor(kn));});
+  const tt=tideAt(t/1000),n=TIDE&&TIDE.find(x=>x[0]>t/1000);if(n)$('fT').textContent+=' · '+(n[2]?'steigend':'fallend')+', '+(n[2]?'HW':'NW')+' '+hm(n[0]);}
+$('fS').oninput=setFlow;
+$('fHere').onclick=()=>loadFlow();
+$('bFlow').onclick=e=>{flowOn=!flowOn;e.target.classList.toggle('on',flowOn);$('flow').style.display=flowOn?'block':'none';if(flowGrp)flowGrp.visible=flowOn;if(flowOn&&!flowPts.length)loadFlow();};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 load().catch(e=>{$('load').textContent='Fehler beim Laden: '+e.message;});
 }
