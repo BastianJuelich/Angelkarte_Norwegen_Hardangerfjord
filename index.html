@@ -63,7 +63,7 @@ select{max-width:100%;flex:1 1 200px}
 .pin b{background:#fff!important;color:#04121c!important;width:auto!important;padding:0 6px;border-radius:12px!important}
 #src{position:fixed;right:10px;bottom:6px;font-size:12px;color:var(--mute)}
 @media(max-width:600px){#hud{padding:8px 10px}h1{font-size:18px}#help{display:none}#info{top:auto;bottom:150px;max-height:40vh}#src{display:none}}
-@media(pointer:coarse){#touch,#stick{display:flex}#stick{display:block}}
+
 </style>
 </head>
 <body>
@@ -303,8 +303,8 @@ $('bPins').onclick=()=>{labs.filter(l=>l.pin).forEach(l=>{l.el.remove();labs.spl
 const keys={};addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;keys[e.code]=1;});addEventListener('keyup',e=>keys[e.code]=0);
 let drag=null;
 const cv=()=>renderer.domElement;
-addEventListener('pointerdown',e=>{if(e.target!==cv())return;if(touch&&e.clientX<innerWidth*0.35&&e.clientY>innerHeight-200)return;drag={x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,id:e.pointerId,moved:false};});
-addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const s=touch?0.006:0.004;if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<=6)return;yaw.v-=(e.clientX-drag.x)*s;pitch.v=Math.max(-1.5,Math.min(1.2,pitch.v-(e.clientY-drag.y)*s));drag.x=e.clientX;drag.y=e.clientY;if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>6){drag.moved=true;anim=null;}});
+addEventListener('pointerdown',e=>{if(e.target!==cv()||e.pointerType==='touch')return;if(touch&&e.clientX<innerWidth*0.35&&e.clientY>innerHeight-200)return;drag={x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,id:e.pointerId,moved:false};});
+addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id||e.pointerType==='touch')return;const s=touch?0.006:0.004;if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<=6)return;yaw.v-=(e.clientX-drag.x)*s;pitch.v=Math.max(-1.5,Math.min(1.2,pitch.v-(e.clientY-drag.y)*s));drag.x=e.clientX;drag.y=e.clientY;if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>6){drag.moved=true;anim=null;}});
 addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.id){if(!drag.moved){const h=pick(e.clientX,e.clientY);if(h){addPin(h);if(e.pointerType==='touch'){tip.innerHTML=tipText(h);tip.style.display='block';tip.style.transform=`translate(${Math.min(e.clientX+14,innerWidth-230)}px,${Math.max(e.clientY-60,4)}px)`;setTimeout(()=>tip.style.display='none',3000);}}}drag=null;}});
 let speedMul=1;addEventListener('wheel',e=>{if(e.target!==cv())return;speedMul=Math.max(.2,Math.min(8,speedMul*(e.deltaY>0?.85:1.18)));},{passive:true});
 // joystick
@@ -666,6 +666,31 @@ function rulesTab(){return `<h3 style="margin:0 0 4px;font:700 17px 'Barlow Semi
 <h3 style="margin:10px 0 4px;font:700 17px 'Barlow Semi Condensed'">Speisewarnung Hardangerfjord (Mattilsynet)</h3>
 <p style="font-size:14px;margin:0">Innerhalb der Linie Flornes (Tysnes) bis Bleikneset (Husnes), also im ganzen Revier um Gjermundshamn: <b>Lumb (brosme) und Blauleng (blålange) nicht essen.</b> Leng (lange) nicht essen im inneren Hardanger (innerhalb Tørvikbygd–Jondal).</p>
 <p class="k" style="font-size:12px;color:var(--mute)">Stand: Mindestmaß-Tabelle von Fiskeridirektoratet (fiskeridir.no, Tabelle 2019) und unsere Recherche vom Nov./Dez. 2026. Vor der Reise auf fiskeridir.no prüfen, Regeln ändern sich.</p>`;}
+
+
+// ---------- Touch-Gesten wie bei Karten-Apps ----------
+const TP=new Map();let g0=null,tap=null;
+const gState=()=>{const a=[...TP.values()];if(a.length<2)return null;const [A,B]=a;return {cx:(A.x+B.x)/2,cy:(A.y+B.y)/2,d:Math.hypot(B.x-A.x,B.y-A.y),ang:Math.atan2(B.y-A.y,B.x-A.x)};};
+function viewDist(){const p=cam.position,alt=Math.max(30,Math.abs(p.y-zAt(p.x/CELL,p.z/CELL)*EX));return Math.min(30000,alt/Math.max(.2,-Math.sin(pitch.v)));}
+addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'||!renderer||e.target!==cv())return;e.target.setPointerCapture(e.pointerId);TP.set(e.pointerId,{x:e.clientX,y:e.clientY});anim=null;
+  tap=TP.size===1?{x:e.clientX,y:e.clientY,t:Date.now(),id:e.pointerId}:null;g0=gState();});
+addEventListener('pointermove',e=>{if(e.pointerType!=='touch'||!TP.has(e.pointerId))return;const prev=TP.get(e.pointerId);const dx=e.clientX-prev.x,dy=e.clientY-prev.y;TP.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10)tap=null;
+  const p=cam.position;
+  if(TP.size===1){if(tap)return;const k=viewDist()*2*Math.tan(cam.fov*Math.PI/360)/innerHeight;
+    const rx=Math.cos(yaw.v),rz=-Math.sin(yaw.v),fx=-Math.sin(yaw.v),fz=-Math.cos(yaw.v);
+    p.x+=-rx*dx*k+fx*dy*k;p.z+=-rz*dx*k+fz*dy*k;}
+  else if(TP.size>=2){const g=gState();if(!g0){g0=g;return;}
+    if(g0.d>0&&g.d>0){const ratio=g.d/g0.d;const dist=viewDist();const mv=dist*(1-1/ratio);
+      const fx=-Math.sin(yaw.v)*Math.cos(pitch.v),fy=Math.sin(pitch.v),fz=-Math.cos(yaw.v)*Math.cos(pitch.v);p.x+=fx*mv;p.y+=fy*mv;p.z+=fz*mv;}
+    let da=g.ang-g0.ang;da=Math.atan2(Math.sin(da),Math.cos(da));yaw.v+=da;
+    pitch.v=Math.max(-1.5,Math.min(0.6,pitch.v+(g.cy-g0.cy)*0.004));g0=g;}
+  p.x=Math.max(0,Math.min((W-1)*CELL,p.x));p.z=Math.max(0,Math.min((H-1)*CELL,p.z));});
+const tEnd=e=>{if(e.pointerType!=='touch'||!TP.has(e.pointerId))return;TP.delete(e.pointerId);
+  if(tap&&tap.id===e.pointerId&&Date.now()-tap.t<450){const h=pick(e.clientX,e.clientY);if(h){addPin(h);tip.innerHTML=tipText(h);tip.style.display='block';tip.style.transform=`translate(${Math.min(e.clientX+14,innerWidth-230)}px,${Math.max(e.clientY-60,4)}px)`;setTimeout(()=>tip.style.display='none',3500);}}
+  tap=null;g0=gState();};
+addEventListener('pointerup',tEnd);addEventListener('pointercancel',tEnd);
+if(touch)$('help').textContent='1 Finger = verschieben · 2 Finger auseinander/zusammen = zoomen · 2 Finger drehen = drehen · 2 Finger hoch/runter = kippen · Tippen = Tiefe + Pin';
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 load().catch(e=>{$('load').textContent='Fehler beim Laden: '+e.message;});
